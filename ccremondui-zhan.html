@@ -1,0 +1,1729 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>CCレモン対戦</title>
+    <!--
+      CCレモン対戦（部屋コード方式）
+      このファイル1つで動きます。Netlify Drop や GitHub Pages などの
+      静的ホスティングに index.html として置けば、そのまま公開できます。
+      部屋コードの接続仲介には PeerJS の無料サーバーを使います。
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet" />
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffd91a;
+        --bg-soft: #ffe45c;
+        --panel: #fffdf2;
+        --panel-2: #fff6c9;
+        --ink: #173d24;
+        --ink-soft: #3d5c46;
+        --green: #1a7f4b;
+        --green-dark: #0f5c33;
+        --lemon: #ffc400;
+        --fire: #f4511e;
+        --barrier: #0288d1;
+        --beam: #7b1fa2;
+        --line: #173d24;
+        --shadow: rgba(23, 61, 36, 0.9);
+        --disabled: #d8d2b8;
+        --bubble: rgba(255, 255, 255, 0.4);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c2b1a;
+          --bg-soft: #103a23;
+          --panel: #143d27;
+          --panel-2: #1a4a30;
+          --ink: #fdf6d8;
+          --ink-soft: #c9dec9;
+          --green: #35b06f;
+          --green-dark: #ffd91a;
+          --line: #ffd91a;
+          --shadow: rgba(0, 0, 0, 0.65);
+          --disabled: #3a5a44;
+          --bubble: rgba(255, 217, 26, 0.12);
+        }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif;
+        background-color: var(--bg);
+        background-image:
+          radial-gradient(circle at 12% 18%, var(--bubble) 0 26px, transparent 27px),
+          radial-gradient(circle at 88% 8%, var(--bubble) 0 18px, transparent 19px),
+          radial-gradient(circle at 78% 62%, var(--bubble) 0 34px, transparent 35px),
+          radial-gradient(circle at 6% 78%, var(--bubble) 0 16px, transparent 17px),
+          radial-gradient(circle at 45% 92%, var(--bubble) 0 22px, transparent 23px),
+          radial-gradient(circle at 60% 30%, var(--bubble) 0 12px, transparent 13px);
+        color: var(--ink);
+        min-height: 100vh;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button, input { font-family: inherit; }
+      button { cursor: pointer; }
+      button:disabled { cursor: not-allowed; }
+
+      .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 40px; }
+
+      /* ---------- top bar ---------- */
+      .topbar {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+      }
+      .tabs {
+        display: flex; background: var(--panel); border: 3px solid var(--line);
+        border-radius: 999px; padding: 4px; box-shadow: 0 4px 0 var(--shadow);
+      }
+      .tab {
+        border: 0; background: transparent; color: var(--ink-soft);
+        font-weight: 800; font-size: 15px; padding: 9px 20px; border-radius: 999px;
+        min-height: 44px;
+      }
+      .tab[aria-selected="true"] { background: var(--green); color: #fff; }
+      @media (prefers-color-scheme: dark) {
+        .tab[aria-selected="true"] { color: #0c2b1a; background: var(--lemon); }
+      }
+      .sound-btn {
+        border: 3px solid var(--line); background: var(--panel); color: var(--ink);
+        border-radius: 999px; font-weight: 800; font-size: 14px;
+        padding: 8px 16px; min-height: 44px; box-shadow: 0 4px 0 var(--shadow);
+      }
+      .sound-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--shadow); }
+
+      /* ---------- lobby (room code) ---------- */
+      .lobby {
+        background: var(--panel); border: 3px solid var(--line); border-radius: 24px;
+        box-shadow: 0 6px 0 var(--shadow); padding: 20px; margin-bottom: 16px;
+      }
+      .lobby h2 { margin: 0 0 6px; font-size: 20px; font-weight: 800; }
+      .lobby p { margin: 0 0 16px; color: var(--ink-soft); font-weight: 700; font-size: 14px; line-height: 1.7; }
+      .lobby-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .lobby-box {
+        background: var(--panel-2); border: 2px dashed var(--green);
+        border-radius: 18px; padding: 16px; min-width: 0;
+      }
+      .lobby-box h3 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+      .lobby label { display: block; font-size: 13px; font-weight: 800; margin-bottom: 6px; }
+      .lobby input {
+        width: 100%; border: 3px solid var(--line); border-radius: 14px;
+        background: var(--panel); color: var(--ink); font-size: 17px; font-weight: 800;
+        padding: 10px 14px; min-height: 50px; margin-bottom: 12px;
+      }
+      .lobby input.code-input {
+        font-size: 26px; letter-spacing: 0.18em; text-align: center;
+        text-transform: uppercase; min-height: 62px;
+      }
+      .step-note { font-size: 13px; font-weight: 700; color: var(--ink-soft); line-height: 1.65; margin: 0 0 12px; }
+      .invite-banner {
+        background: var(--green); color: #fff; border: 3px solid var(--line);
+        border-radius: 16px; padding: 12px 16px; font-weight: 800; font-size: 15px;
+        line-height: 1.6; margin-bottom: 14px;
+      }
+      @media (prefers-color-scheme: dark) { .invite-banner { background: var(--lemon); color: #173d24; } }
+      .room-code-display {
+        text-align: center; font-size: clamp(34px, 9vw, 46px); font-weight: 800;
+        letter-spacing: 0.14em; line-height: 1.25; margin: 4px 0 12px;
+        background: var(--panel); border: 3px solid var(--line); border-radius: 16px;
+        padding: 10px 6px; user-select: all;
+      }
+      .big-btn {
+        width: 100%; border: 3px solid var(--line); border-radius: 16px;
+        background: var(--green); color: #fff; font-size: 17px; font-weight: 800;
+        padding: 13px 16px; min-height: 54px; box-shadow: 0 5px 0 var(--shadow);
+        margin-bottom: 10px;
+      }
+      @media (prefers-color-scheme: dark) { .big-btn { color: #0c2b1a; background: var(--lemon); } }
+      .big-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 var(--shadow); }
+      .big-btn:disabled { background: var(--disabled); color: var(--ink-soft); }
+      .copy-btn {
+        width: 100%; border: 3px solid var(--line); border-radius: 16px;
+        background: var(--panel); color: var(--ink); font-size: 15px; font-weight: 800;
+        padding: 11px 16px; min-height: 50px; box-shadow: 0 4px 0 var(--shadow);
+        margin-bottom: 10px;
+      }
+      .copy-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--shadow); }
+      .copy-btn:disabled { background: var(--disabled); color: var(--ink-soft); }
+      .lobby-msg { margin-top: 14px; font-weight: 800; font-size: 14px; min-height: 22px; line-height: 1.65; }
+      .lobby-msg.error { color: var(--fire); }
+      .waiting-dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
+      @keyframes dots { 0% { content: ""; } 25% { content: "・"; } 50% { content: "・・"; } 75% { content: "・・・"; } }
+      .members { list-style: none; margin: 6px 0 0; padding: 0; }
+      .members li {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        flex-wrap: wrap; font-size: 14px; font-weight: 800; padding: 8px 2px;
+        border-bottom: 2px dotted var(--disabled);
+      }
+      .members li:last-child { border-bottom: 0; }
+      .members .member-state { color: var(--ink-soft); font-size: 12.5px; }
+      .spec-badge {
+        background: var(--barrier); color: #fff; border-radius: 999px;
+        font-size: 12px; font-weight: 800; padding: 3px 12px; margin-right: 8px;
+        vertical-align: 2px; white-space: nowrap;
+      }
+      .room-bar {
+        display: none; align-items: center; justify-content: space-between; gap: 10px;
+        background: var(--panel); border: 3px solid var(--line); border-radius: 999px;
+        padding: 6px 8px 6px 18px; margin-bottom: 16px; box-shadow: 0 4px 0 var(--shadow);
+        font-weight: 800; font-size: 14px; flex-wrap: wrap;
+      }
+      .room-bar.show { display: flex; }
+      .room-bar-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+      .leave-btn {
+        border: 2px solid var(--line); background: var(--panel-2); color: var(--ink);
+        border-radius: 999px; font-weight: 800; font-size: 13px; padding: 8px 16px; min-height: 40px;
+      }
+
+      /* ---------- arena ---------- */
+      .arena {
+        position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        gap: 14px; align-items: stretch; margin-bottom: 14px;
+      }
+      .fighter {
+        background: var(--panel); border: 3px solid var(--line); border-radius: 24px;
+        box-shadow: 0 6px 0 var(--shadow); padding: 16px 14px; text-align: center;
+        transition: transform 0.25s ease; min-width: 0;
+      }
+      .fighter.winner { transform: translateY(-6px) scale(1.02); border-color: var(--green); }
+      .fighter.loser { opacity: 0.65; }
+      .fighter .name {
+        font-size: 18px; font-weight: 800; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+      }
+      .wins { display: flex; justify-content: center; gap: 6px; margin: 8px 0 2px; min-height: 22px; }
+      .win-pip {
+        width: 22px; height: 22px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+        border: 2px solid var(--line); background: transparent; transform: rotate(-18deg);
+      }
+      .win-pip.on { background: var(--lemon); }
+      .pose {
+        height: 168px; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 4px;
+      }
+      .pose svg { width: 104px; height: 104px; }
+      .pose .pose-label { font-size: 19px; font-weight: 800; }
+      .pose .covered {
+        width: 104px; height: 104px; border-radius: 50%;
+        border: 3px dashed var(--green); display: flex; align-items: center;
+        justify-content: center; font-size: 40px; font-weight: 800; color: var(--green);
+        background: var(--panel-2);
+      }
+      .pose .covered.locked { border-style: solid; background: var(--lemon); color: var(--ink); }
+      @media (prefers-color-scheme: dark) { .pose .covered.locked { color: #173d24; } }
+      .pose.pop svg { animation: pop 0.35s ease; }
+      @keyframes pop { 0% { transform: scale(0.4) rotate(-8deg); } 60% { transform: scale(1.18) rotate(3deg); } 100% { transform: scale(1); } }
+      .energy { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 6px; }
+      .energy .e-label { font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-right: 3px; }
+      .e-pip {
+        width: 20px; height: 20px; border-radius: 50%;
+        border: 2px solid var(--line); background: transparent;
+        position: relative;
+      }
+      .e-pip.on { background: var(--lemon); }
+      .e-pip.on::after {
+        content: ""; position: absolute; inset: 4px; border-radius: 50%;
+        border: 2px solid rgba(23, 61, 36, 0.45);
+      }
+      .vs-col {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      }
+      .round-label {
+        background: var(--ink); color: var(--bg); font-weight: 800; font-size: 13px;
+        border-radius: 999px; padding: 6px 14px; text-align: center; line-height: 1.5;
+        white-space: nowrap;
+      }
+      @media (prefers-color-scheme: dark) { .round-label { background: var(--lemon); color: #173d24; } }
+      .vs {
+        width: 64px; height: 64px; border-radius: 50%; background: var(--fire);
+        border: 3px solid var(--line); color: #fff; font-size: 22px; font-weight: 800;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 5px 0 var(--shadow); transform: rotate(-6deg);
+      }
+      .chant {
+        position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+        pointer-events: none; z-index: 5;
+      }
+      .chant.show { display: flex; }
+      .chant span {
+        font-size: clamp(56px, 14vw, 110px); font-weight: 800; color: var(--green-dark);
+        text-shadow: 4px 4px 0 var(--panel), -2px -2px 0 var(--panel), 2px -2px 0 var(--panel), -2px 2px 0 var(--panel);
+        animation: chant-pop 0.34s ease;
+      }
+      @keyframes chant-pop { 0% { transform: scale(0.5) rotate(-6deg); opacity: 0; } 100% { transform: scale(1) rotate(-2deg); opacity: 1; } }
+      .bubble-particle {
+        position: absolute; bottom: 10px; border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.25);
+        pointer-events: none; z-index: 6; animation: rise 1.6s ease-out forwards;
+      }
+      @keyframes rise {
+        0% { transform: translateY(0) scale(0.6); opacity: 0; }
+        15% { opacity: 1; }
+        100% { transform: translateY(-260px) scale(1.15); opacity: 0; }
+      }
+
+      /* ---------- status ---------- */
+      .status {
+        text-align: center; font-size: clamp(18px, 4.5vw, 24px); font-weight: 800;
+        min-height: 36px; margin: 6px 0 14px; line-height: 1.5;
+      }
+      .rematch-row { display: none; text-align: center; margin-bottom: 16px; }
+      .rematch-row.show { display: block; }
+      .rematch-btn {
+        border: 3px solid var(--line); border-radius: 999px; background: var(--fire);
+        color: #fff; font-size: 18px; font-weight: 800; padding: 14px 42px;
+        min-height: 58px; box-shadow: 0 6px 0 var(--shadow);
+      }
+      .rematch-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 var(--shadow); }
+      .rematch-btn:disabled { background: var(--disabled); color: var(--ink-soft); }
+
+      /* ---------- moves ---------- */
+      .moves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+      .move {
+        border: 3px solid var(--line); border-radius: 22px; background: var(--panel);
+        color: var(--ink); padding: 16px 10px 14px; text-align: center;
+        box-shadow: 0 6px 0 var(--shadow); min-height: 150px;
+        display: flex; flex-direction: column; align-items: center; gap: 4px;
+        transition: transform 0.12s ease;
+      }
+      .move svg { width: 58px; height: 58px; }
+      .move .m-name { font-size: 18px; font-weight: 800; }
+      .move .m-cost {
+        font-size: 12px; font-weight: 800; border-radius: 999px; padding: 2px 12px;
+        border: 2px solid var(--line);
+      }
+      .move .m-desc { font-size: 12px; font-weight: 700; color: var(--ink-soft); line-height: 1.55; }
+      .move[data-move="lemon"] .m-cost { background: var(--lemon); color: #173d24; }
+      .move[data-move="fire"] .m-cost { background: var(--fire); color: #fff; }
+      .move[data-move="barrier"] .m-cost { background: var(--barrier); color: #fff; }
+      .move[data-move="beam"] .m-cost { background: var(--beam); color: #fff; }
+      .move:hover:not(:disabled) { transform: translateY(-3px); }
+      .move:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 var(--shadow); }
+      .move.selected { outline: 4px solid var(--green); outline-offset: 2px; transform: translateY(-4px); }
+      .move:disabled { opacity: 0.45; box-shadow: 0 3px 0 var(--shadow); }
+
+      /* ---------- bottom panels ---------- */
+      .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+      .card {
+        background: var(--panel); border: 3px solid var(--line); border-radius: 24px;
+        box-shadow: 0 6px 0 var(--shadow); padding: 18px;
+      }
+      .card h2 { margin: 0 0 10px; font-size: 17px; font-weight: 800; }
+      .history { list-style: none; margin: 0; padding: 0; }
+      .history li {
+        font-size: 13.5px; font-weight: 700; padding: 7px 2px;
+        border-bottom: 2px dotted var(--disabled); line-height: 1.6;
+      }
+      .history li:last-child { border-bottom: 0; }
+      .history .empty { color: var(--ink-soft); border-bottom: 0; }
+      .rules { margin: 0; padding-left: 1.2em; font-size: 14px; font-weight: 700; line-height: 1.9; color: var(--ink-soft); }
+      .rules b { color: var(--ink); }
+      .publish-steps { margin: 0 0 14px; padding-left: 1.4em; font-size: 14px; font-weight: 700; line-height: 1.9; color: var(--ink-soft); }
+      .publish-steps b { color: var(--ink); }
+      .publish-msg { font-weight: 800; font-size: 14px; min-height: 22px; line-height: 1.65; }
+
+      @media (max-width: 680px) {
+        .wrap { padding: 14px 12px 36px; }
+        .lobby-grid { grid-template-columns: 1fr; }
+        .moves { grid-template-columns: 1fr 1fr; }
+        .move { min-height: 138px; }
+        .bottom { grid-template-columns: 1fr; }
+        .pose { height: 132px; }
+        .pose svg { width: 80px; height: 80px; }
+        .pose .covered { width: 80px; height: 80px; font-size: 32px; }
+        .pose .pose-label { font-size: 16px; }
+        .fighter .name { font-size: 15px; }
+        .vs { width: 48px; height: 48px; font-size: 17px; }
+        .round-label { font-size: 11px; padding: 5px 10px; }
+        .arena { gap: 8px; }
+        .fighter { padding: 12px 8px; }
+        .e-pip { width: 15px; height: 15px; }
+        .energy { gap: 4px; }
+        .energy .e-label { display: none; }
+        .tab { padding: 9px 14px; font-size: 14px; }
+        .room-bar { border-radius: 22px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pose.pop svg, .chant span, .bubble-particle { animation: none; }
+        .fighter, .move { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <div class="topbar">
+        <div class="tabs" role="tablist" aria-label="対戦モード">
+          <button class="tab" id="tabCpu" role="tab" aria-selected="true">CPU対戦</button>
+          <button class="tab" id="tabOnline" role="tab" aria-selected="false">オンライン対戦</button>
+        </div>
+        <button class="sound-btn" id="soundBtn" aria-pressed="true">音：ON</button>
+      </div>
+
+      <section class="lobby" id="lobby" hidden>
+        <h2>部屋コードで対戦</h2>
+        <p>部屋を作って、6文字のコードを相手に送るだけ。相手は同じページを開いてコードを入れれば、そのまま対戦が始まります。2人そろった部屋に3人目以降が入ると、自動で観戦になります。部屋を作った画面は、対戦が終わるまで開いたままにしてください。</p>
+        <div class="invite-banner" id="inviteBanner" hidden></div>
+        <label for="nameInput">あなたの名前</label>
+        <input id="nameInput" maxlength="12" placeholder="あなた" autocomplete="off" />
+        <div class="lobby-grid">
+          <div class="lobby-box">
+            <h3>部屋を作る</h3>
+            <p class="step-note">コードができたら、対戦相手に送ってください。観戦したい人にも同じコードを送ればOKです。</p>
+            <button class="big-btn" id="makeRoomBtn">部屋を作る</button>
+            <div id="roomOut" hidden>
+              <label>部屋コード</label>
+              <div class="room-code-display" id="roomCodeDisplay">------</div>
+              <button class="copy-btn" id="copyCodeBtn">コードをコピー</button>
+              <button class="copy-btn" id="copyInviteBtn">招待メッセージをコピー</button>
+              <p class="step-note"><span class="waiting-dots">相手が入るのを待っています</span></p>
+            </div>
+          </div>
+          <div class="lobby-box">
+            <h3>部屋に入る</h3>
+            <label for="joinCodeInput">部屋コード</label>
+            <input class="code-input" id="joinCodeInput" maxlength="9" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <button class="big-btn" id="joinBtn">部屋に入る</button>
+            <button class="copy-btn" id="joinSpectateBtn">観戦だけで入る</button>
+            <p class="step-note">すでに対戦中の部屋に入ると、自動で観戦になります。両者の手は公開されるまで観戦者にも見えません。</p>
+          </div>
+        </div>
+        <div id="membersBox" hidden>
+          <h3 style="margin:16px 0 4px;font-size:16px;font-weight:800;">いま部屋にいる人</h3>
+          <ul class="members" id="membersList"></ul>
+        </div>
+        <button class="copy-btn" id="resetOnlineBtn" hidden style="margin-top:14px;">接続をやめる</button>
+        <div class="lobby-msg" id="lobbyMsg" aria-live="polite"></div>
+        <p class="step-note" style="margin:10px 0 0;">コードを知っている人は誰でも入れるので、知らない人に公開しないでください。接続の仲介にはPeerJSの無料サーバーを使い、対戦のデータはブラウザ同士で直接やり取りします。WebRTCの仕組み上、相手にIPアドレスが見える可能性があります。</p>
+      </section>
+
+      <div class="room-bar" id="roomBar">
+        <span id="roomBarText">接続中</span>
+        <span class="room-bar-btns">
+          <button class="leave-btn" id="copyCodeBtn2">コードをコピー</button>
+          <button class="leave-btn" id="leaveBtn">対戦をやめる</button>
+        </span>
+      </div>
+
+      <section class="arena" id="arena" aria-label="対戦画面">
+        <div class="fighter" id="meCard">
+          <div class="name" id="meName">あなた</div>
+          <div class="wins" id="meWins" aria-label="勝利数"></div>
+          <div class="pose" id="mePose"></div>
+          <div class="energy" id="meEnergy" aria-label="自分のエネルギー"></div>
+        </div>
+        <div class="vs-col">
+          <div class="round-label" id="roundLabel">第1ラウンド<br />3本先取</div>
+          <div class="vs">VS</div>
+        </div>
+        <div class="fighter" id="oppCard">
+          <div class="name" id="oppName">CPU</div>
+          <div class="wins" id="oppWins" aria-label="勝利数"></div>
+          <div class="pose" id="oppPose"></div>
+          <div class="energy" id="oppEnergy" aria-label="相手のエネルギー"></div>
+        </div>
+        <div class="chant" id="chant"><span id="chantText">C!</span></div>
+      </section>
+
+      <div class="status" id="status" aria-live="polite">技を選んでね！まずはレモンでためよう</div>
+
+      <div class="rematch-row" id="rematchRow">
+        <button class="rematch-btn" id="rematchBtn">もう一回対戦！</button>
+      </div>
+
+      <section class="moves" id="moves" aria-label="技を選ぶ"></section>
+
+      <div class="bottom">
+        <section class="card">
+          <h2>対戦の記録</h2>
+          <ul class="history" id="history"><li class="empty">まだ記録はありません</li></ul>
+        </section>
+        <section class="card">
+          <h2>ルール</h2>
+          <ul class="rules">
+            <li><b>レモン</b>：エネルギーが1たまる。でも無防備！</li>
+            <li><b>ファイア</b>：エネルギー1消費。レモン中の相手に当たれば勝ち。</li>
+            <li><b>バリア</b>：ファイアを防ぐ。消費なし。</li>
+            <li><b>レモンビーム</b>：エネルギー3消費。バリアも貫通！ファイアとは相打ち。</li>
+            <li>先に<b>3本</b>取った方が勝ち。エネルギーは最大5まで。</li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="card" id="publishCard">
+        <h2>自分で公開する方法</h2>
+        <ol class="publish-steps">
+          <li>下のボタンで、このゲームを <b>index.html</b> としてダウンロードする</li>
+          <li><b>Netlify Drop</b> や <b>GitHub Pages</b> などの静的ホスティングに、そのファイルを置く</li>
+          <li>できた公開URLを相手に送る。あとは部屋コードを送るだけで対戦できる</li>
+        </ol>
+        <p class="step-note">このファイル1つで動きます（接続の仲介にPeerJSの無料サーバーを使うので、インターネット接続は必要です）。公開URLの末尾に <b>#room=コード</b> を付けると、開いたときにコードが自動で入ります。</p>
+        <button class="big-btn" id="downloadBtn" style="max-width:420px;">index.html をダウンロード</button>
+        <div class="publish-msg" id="publishMsg" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var WINS_NEEDED = 3;
+        var MAX_ENERGY = 5;
+
+        var ICONS = {
+          lemon:
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+            '<path d="M62 18 Q84 4 92 10 Q88 30 66 30 Q58 26 62 18Z" fill="#1a7f4b" stroke="#173d24" stroke-width="3"/>' +
+            '<ellipse cx="48" cy="58" rx="36" ry="29" transform="rotate(-24 48 58)" fill="#ffd91a" stroke="#173d24" stroke-width="3.5"/>' +
+            '<ellipse cx="48" cy="58" rx="27" ry="20" transform="rotate(-24 48 58)" fill="#ffe45c"/>' +
+            '<path d="M30 44 Q48 58 66 72 M66 44 Q48 58 30 72" stroke="#e0a800" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+            "</svg>",
+          fire:
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+            '<path d="M50 4 C58 22 80 34 80 58 a30 30 0 1 1 -60 0 C20 38 36 28 41 12 C45 22 49 26 54 29 C51 19 50 12 50 4Z" fill="#f4511e" stroke="#173d24" stroke-width="3.5" stroke-linejoin="round"/>' +
+            '<path d="M50 44 C56 54 64 58 64 68 a14 14 0 1 1 -28 0 C36 58 45 54 50 44Z" fill="#ffc400"/>' +
+            "</svg>",
+          barrier:
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+            '<path d="M50 6 L84 17 V48 C84 71 69 86 50 94 C31 86 16 71 16 48 V17 Z" fill="#29b6f6" stroke="#173d24" stroke-width="3.5" stroke-linejoin="round"/>' +
+            '<path d="M50 16 L74 24 V48 C74 64 64 76 50 82 C36 76 26 64 26 48 V24 Z" fill="#b3e5fc"/>' +
+            '<path d="M50 30 V68 M34 46 H66" stroke="#0288d1" stroke-width="7" stroke-linecap="round"/>' +
+            "</svg>",
+          beam:
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+            '<path d="M50 2 L59 30 L88 16 L68 40 L97 44 L70 56 L90 78 L62 68 L56 97 L45 70 L20 86 L33 60 L4 54 L31 43 L14 20 L41 32 Z" fill="#ba68c8" stroke="#173d24" stroke-width="3.5" stroke-linejoin="round"/>' +
+            '<circle cx="50" cy="50" r="17" fill="#ffd91a" stroke="#173d24" stroke-width="3.5"/>' +
+            '<circle cx="50" cy="50" r="8" fill="#fff6c9"/>' +
+            "</svg>"
+        };
+
+        var MOVES = {
+          lemon:   { label: "レモン",       cost: 0, costText: "ためる +1",  desc: "エネルギーをためる。攻撃されると負け！" },
+          fire:    { label: "ファイア",     cost: 1, costText: "消費 1",     desc: "レモン中の相手に当たれば勝ち" },
+          barrier: { label: "バリア",       cost: 0, costText: "消費 0",     desc: "ファイアを防ぐ" },
+          beam:    { label: "レモンビーム", cost: 3, costText: "消費 3",     desc: "バリア貫通の大技！" }
+        };
+        var MOVE_ORDER = ["lemon", "fire", "barrier", "beam"];
+
+        /* ---------- state ---------- */
+        var mode = "cpu";           // "cpu" | "online"
+        var phase = "pick";         // "lobby" | "pick" | "waiting" | "chant" | "over" | "spectate"
+        var me  = { name: "あなた", energy: 0, wins: 0 };
+        var opp = { name: "CPU",    energy: 0, wins: 0 };
+        var round = 1;
+        var turn = 1;
+        var myMove = null;
+        var oppMove = null;
+        var revealed = false;
+        var history = [];
+        var soundOn = true;
+
+        /* online: room code via PeerJS cloud signaling, game data is P2P.
+           The room creator (host) is player 1 and relays state to spectators.
+           First joiner becomes player 2; everyone after that spectates. */
+        var peer = null;
+        var roomCode = "";
+        var role = "";              // "" | "host" | "guest" | "spectator"
+        var connecting = false;     // creating a room / joining, not settled yet
+        var roomReady = false;      // host: code is registered and joinable
+        var connected = false;      // a match is live (both players present)
+        var guestConn = null;       // host -> player 2
+        var hostConn = null;        // guest/spectator -> host
+        var spectators = [];        // host side: [{conn, name}]
+        var specCount = 0;          // guest/spectator side: how many are watching
+        var joinTimer = null, countdownTimer = null, graceTimer = null, pingTimer = null;
+        var CONNECT_WAIT_MS = 60000;     // 部屋に入るまで待つ時間
+        var DISCONNECT_GRACE_MS = 60000; // 接続が不安定になってから切断とみなすまで
+        var mySalt = "", myCommit = null, oppCommitHash = null, revealSent = false;
+        var rematchMine = false, rematchOpp = false;
+
+        /* me as a spectator */
+        var spectatorMode = false;
+        var specLeftLocked = false, specRightLocked = false;
+        var specChantTurn = -1, specPendingTurn = -1, specResolvedTurn = -1;
+        var specChantTimers = [];
+
+        /* ---------- dom ---------- */
+        function $(id) { return document.getElementById(id); }
+        var els = {
+          tabCpu: $("tabCpu"), tabOnline: $("tabOnline"), soundBtn: $("soundBtn"),
+          lobby: $("lobby"), nameInput: $("nameInput"), inviteBanner: $("inviteBanner"),
+          makeRoomBtn: $("makeRoomBtn"), roomOut: $("roomOut"),
+          roomCodeDisplay: $("roomCodeDisplay"), copyCodeBtn: $("copyCodeBtn"),
+          copyInviteBtn: $("copyInviteBtn"),
+          joinCodeInput: $("joinCodeInput"), joinBtn: $("joinBtn"),
+          joinSpectateBtn: $("joinSpectateBtn"),
+          membersBox: $("membersBox"), membersList: $("membersList"),
+          resetOnlineBtn: $("resetOnlineBtn"), lobbyMsg: $("lobbyMsg"),
+          roomBar: $("roomBar"), roomBarText: $("roomBarText"),
+          copyCodeBtn2: $("copyCodeBtn2"), leaveBtn: $("leaveBtn"),
+          arena: $("arena"),
+          meCard: $("meCard"), oppCard: $("oppCard"),
+          meName: $("meName"), oppName: $("oppName"),
+          meWins: $("meWins"), oppWins: $("oppWins"),
+          mePose: $("mePose"), oppPose: $("oppPose"),
+          meEnergy: $("meEnergy"), oppEnergy: $("oppEnergy"),
+          roundLabel: $("roundLabel"), chant: $("chant"), chantText: $("chantText"),
+          status: $("status"), rematchRow: $("rematchRow"), rematchBtn: $("rematchBtn"),
+          moves: $("moves"), history: $("history"),
+          downloadBtn: $("downloadBtn"), publishMsg: $("publishMsg")
+        };
+
+        /* ---------- sound ---------- */
+        var audioCtx = null;
+        function beep(freq, dur, delay, type) {
+          if (!soundOn) return;
+          try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            var t = audioCtx.currentTime + (delay || 0);
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = type || "sine";
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.16, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(t); osc.stop(t + dur + 0.02);
+          } catch (e) { /* no sound */ }
+        }
+        function playChant(step) {
+          if (step === 2) { beep(880, 0.28, 0, "triangle"); beep(1318, 0.28, 0, "triangle"); }
+          else beep(659, 0.16, 0, "triangle");
+        }
+        function playResult(kind) {
+          if (kind === "me") { beep(784, 0.18, 0, "triangle"); beep(988, 0.18, 0.14, "triangle"); beep(1318, 0.34, 0.28, "triangle"); }
+          else if (kind === "opp") { beep(392, 0.22, 0, "triangle"); beep(311, 0.36, 0.18, "triangle"); }
+          else beep(523, 0.2, 0, "triangle");
+        }
+
+        /* ---------- helpers ---------- */
+        function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+          });
+        }
+        function setStatus(text) { els.status.textContent = text; }
+        function setLobbyMsg(text, isError) {
+          els.lobbyMsg.textContent = text || "";
+          els.lobbyMsg.className = "lobby-msg" + (isError ? " error" : "");
+        }
+        function affordable(move, energy) { return energy >= MOVES[move].cost; }
+        function myDisplayName() {
+          var n = (els.nameInput.value || "").trim().slice(0, 12);
+          return n || "あなた";
+        }
+
+        function hashText(text) {
+          if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+            return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function (buf) {
+              return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+                return ("0" + b.toString(16)).slice(-2);
+              }).join("");
+            });
+          }
+          var h1 = 0x811c9dc5, h2 = 0x01000193;
+          for (var i = 0; i < text.length; i++) {
+            h1 = Math.imul(h1 ^ text.charCodeAt(i), 0x01000193) >>> 0;
+            h2 = Math.imul(h2 + text.charCodeAt(i), 0x85ebca6b) >>> 0;
+          }
+          return Promise.resolve(h1.toString(16) + "-" + h2.toString(16));
+        }
+        function randomHex() {
+          var a = new Uint8Array(12);
+          if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+          else for (var i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+          return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+        }
+
+        /* ---------- rendering ---------- */
+        var moveButtons = {};
+        MOVE_ORDER.forEach(function (key) {
+          var m = MOVES[key];
+          var btn = document.createElement("button");
+          btn.className = "move";
+          btn.setAttribute("data-move", key);
+          btn.setAttribute("aria-label", m.label + "：" + m.desc);
+          btn.innerHTML = ICONS[key] +
+            '<span class="m-name">' + m.label + "</span>" +
+            '<span class="m-cost">' + m.costText + "</span>" +
+            '<span class="m-desc">' + m.desc + "</span>";
+          btn.addEventListener("click", function () { pickMove(key); });
+          els.moves.appendChild(btn);
+          moveButtons[key] = btn;
+        });
+
+        function pipsHTML(count, total, cls) {
+          var s = "";
+          for (var i = 0; i < total; i++) s += '<span class="' + cls + (i < count ? " on" : "") + '"></span>';
+          return s;
+        }
+        function poseHTML(move, locked, waitingLabel) {
+          if (revealed && move) {
+            return ICONS[move] + '<span class="pose-label">' + MOVES[move].label + "</span>";
+          }
+          if (locked) {
+            return '<span class="covered locked">✓</span><span class="pose-label">選択済み</span>';
+          }
+          return '<span class="covered">?</span><span class="pose-label">' + waitingLabel + "</span>";
+        }
+        function render() {
+          els.meName.textContent = me.name;
+          els.oppName.textContent = opp.name;
+          els.meWins.innerHTML = pipsHTML(me.wins, WINS_NEEDED, "win-pip");
+          els.oppWins.innerHTML = pipsHTML(opp.wins, WINS_NEEDED, "win-pip");
+          els.meEnergy.innerHTML = '<span class="e-label">エネルギー</span>' + pipsHTML(me.energy, MAX_ENERGY, "e-pip");
+          els.oppEnergy.innerHTML = '<span class="e-label">エネルギー</span>' + pipsHTML(opp.energy, MAX_ENERGY, "e-pip");
+          els.roundLabel.innerHTML = "第" + round + "ラウンド<br>" + WINS_NEEDED + "本先取";
+          els.mePose.innerHTML = poseHTML(myMove, spectatorMode ? specLeftLocked : !!myMove, phase === "lobby" ? "待機中" : "考え中…");
+          els.oppPose.innerHTML = poseHTML(oppMove, spectatorMode ? specRightLocked : (mode === "online" && !!oppCommitHash && !revealed), phase === "lobby" ? "待機中" : "考え中…");
+          MOVE_ORDER.forEach(function (key) {
+            var btn = moveButtons[key];
+            btn.disabled = phase !== "pick" || !affordable(key, me.energy);
+            btn.classList.toggle("selected", myMove === key && !revealed);
+          });
+          els.rematchRow.classList.toggle("show", phase === "over" && !spectatorMode);
+          broadcastState();
+        }
+        function renderHistory() {
+          if (!history.length) {
+            els.history.innerHTML = '<li class="empty">まだ記録はありません</li>';
+            return;
+          }
+          els.history.innerHTML = history.slice(0, 8).map(function (h) {
+            return "<li>" + esc(h) + "</li>";
+          }).join("");
+        }
+
+        /* ---------- game logic ---------- */
+        function beats(a, b) {
+          if (a === "fire" && b === "lemon") return true;
+          if (a === "beam" && (b === "lemon" || b === "barrier")) return true;
+          return false;
+        }
+        function applyEnergy(player, move) {
+          if (move === "lemon") player.energy = Math.min(MAX_ENERGY, player.energy + 1);
+          else player.energy = Math.max(0, player.energy - MOVES[move].cost);
+        }
+        function resultText(winner, a, b) {
+          if (winner === "me") return me.name + "の勝ち！";
+          if (winner === "opp") return opp.name + "の勝ち！";
+          if (a === b) return "あいこ！";
+          if ((a === "fire" && b === "barrier") || (a === "barrier" && b === "fire")) return "バリアに防がれた！";
+          if ((a === "beam" && b === "fire") || (a === "fire" && b === "beam")) return "相打ちでかき消えた！";
+          return "決着つかず…";
+        }
+
+        function resetTurn() {
+          myMove = null; oppMove = null; revealed = false;
+          mySalt = ""; myCommit = null; oppCommitHash = null; revealSent = false;
+          els.meCard.classList.remove("winner", "loser");
+          els.oppCard.classList.remove("winner", "loser");
+          els.mePose.classList.remove("pop");
+          els.oppPose.classList.remove("pop");
+        }
+        function resetMatch() {
+          me.energy = 0; opp.energy = 0;
+          me.wins = 0; opp.wins = 0;
+          round = 1; turn = 1;
+          history = [];
+          rematchMine = false; rematchOpp = false;
+          els.rematchBtn.disabled = false;
+          els.rematchBtn.textContent = "もう一回対戦！";
+          resetTurn();
+          phase = spectatorMode ? "spectate" : (mode === "online" && !connected) ? "lobby" : "pick";
+          renderHistory();
+          render();
+        }
+
+        function pickMove(move) {
+          if (phase !== "pick" || !affordable(move, me.energy)) return;
+          myMove = move;
+          if (mode === "cpu") {
+            oppMove = cpuMove();
+            phase = "chant";
+            render();
+            startChant();
+          } else {
+            if (!connected || !playerConn()) return;
+            phase = "waiting";
+            setStatus("相手の選択を待っています…");
+            render();
+            mySalt = randomHex();
+            hashText(turn + ":" + move + ":" + mySalt).then(function (h) {
+              myCommit = h;
+              sendPlayer({ t: "commit", turn: turn, hash: h });
+              maybeReveal();
+            });
+          }
+        }
+
+        function cpuMove() {
+          var e = opp.energy, p = me.energy;
+          var w = { lemon: 30, fire: 0, barrier: 20, beam: 0 };
+          if (e >= 1) w.fire = 35;
+          if (e >= 3) w.beam = 30;
+          if (e === 0) { w.lemon = 75; w.barrier = 25; }
+          if (p === 0) {
+            w.lemon = 55; w.barrier = 5;
+            if (e >= 1) w.fire = 40;
+            if (e >= 3) { w.beam = 10; w.fire = 30; }
+          }
+          if (p >= 3) { w.barrier = 5; w.lemon = 25; if (e >= 1) w.fire = 50; }
+          if (e >= 4) w.lemon = 10;
+          var recent = history.slice(0, 6).join(" ");
+          if (recent.indexOf(me.name + ":バリア") !== -1) { w.lemon += 12; if (e >= 3) w.beam += 15; }
+          if (recent.indexOf(me.name + ":レモン") !== -1 && e >= 1) w.fire += 15;
+          var total = 0, key;
+          for (key in w) { if (!affordable(key, e)) w[key] = 0; total += w[key]; }
+          var r = Math.random() * total;
+          for (var i = 0; i < MOVE_ORDER.length; i++) {
+            key = MOVE_ORDER[i];
+            r -= w[key];
+            if (r <= 0) return key;
+          }
+          return "lemon";
+        }
+
+        function startChant() {
+          phase = "chant";
+          if (role === "host") sendToSpectators({ t: "chant", turn: turn });
+          render();
+          var steps = ["C!", "C!", "レモン!"];
+          els.chant.classList.add("show");
+          steps.forEach(function (text, i) {
+            setTimeout(function () {
+              els.chantText.textContent = text;
+              els.chantText.style.animation = "none";
+              void els.chantText.offsetWidth;
+              els.chantText.style.animation = "";
+              playChant(i);
+            }, i * 380);
+          });
+          setTimeout(function () {
+            els.chant.classList.remove("show");
+            resolveTurn();
+          }, steps.length * 380 + 120);
+        }
+
+        function resolveTurn() {
+          revealed = true;
+          var a = myMove, b = oppMove;
+          var winner = "draw";
+          if (beats(a, b)) winner = "me";
+          else if (beats(b, a)) winner = "opp";
+          applyEnergy(me, a);
+          applyEnergy(opp, b);
+          if (winner === "me") me.wins++;
+          if (winner === "opp") opp.wins++;
+          render();
+          els.mePose.classList.add("pop");
+          els.oppPose.classList.add("pop");
+          if (winner === "me") { els.meCard.classList.add("winner"); els.oppCard.classList.add("loser"); }
+          if (winner === "opp") { els.oppCard.classList.add("winner"); els.meCard.classList.add("loser"); }
+          playResult(winner);
+          var label = winner === "me" ? me.name + "の勝ち" : winner === "opp" ? opp.name + "の勝ち" : "あいこ";
+          history.unshift("R" + round + "　" + me.name + ":" + MOVES[a].label + " × " + opp.name + ":" + MOVES[b].label + " → " + label);
+          renderHistory();
+
+          var matchOver = me.wins >= WINS_NEEDED || opp.wins >= WINS_NEEDED;
+          if (matchOver) {
+            setStatus((me.wins >= WINS_NEEDED ? me.name : opp.name) + " の優勝！ " + me.wins + " - " + opp.wins);
+            if (me.wins >= WINS_NEEDED) spawnBubbles();
+          } else {
+            setStatus(resultText(winner, a, b) + (winner === "draw" ? " 次の技を選んでね" : ""));
+          }
+          broadcastState();
+
+          setTimeout(function () {
+            turn++;
+            if (matchOver) {
+              phase = "over";
+              render();
+              return;
+            }
+            if (winner !== "draw") {
+              round++;
+              me.energy = 0; opp.energy = 0;
+              setStatus("第" + round + "ラウンド！技を選んでね");
+            }
+            resetTurn();
+            /* 相手が途中で抜けていたら、対戦に戻さない */
+            phase = (mode === "online" && !connected) ? "lobby" : "pick";
+            render();
+          }, 1700);
+        }
+
+        function spawnBubbles() {
+          for (var i = 0; i < 26; i++) {
+            var d = document.createElement("div");
+            d.className = "bubble-particle";
+            var size = 10 + Math.random() * 26;
+            d.style.width = size + "px";
+            d.style.height = size + "px";
+            d.style.left = (Math.random() * 94) + "%";
+            d.style.animationDelay = (Math.random() * 0.5) + "s";
+            els.arena.appendChild(d);
+            (function (el) { setTimeout(function () { el.remove(); }, 2400); })(d);
+          }
+        }
+
+        /* ---------- online: room code (PeerJS) ---------- */
+        var CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 紛らわしい文字を除く
+        var CODE_LENGTH = 6;
+        var PEER_PREFIX = "cclemon-v1-";
+
+        function makeRoomCode() {
+          var code = "";
+          var a = new Uint8Array(CODE_LENGTH);
+          if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+          else for (var i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+          for (var j = 0; j < CODE_LENGTH; j++) code += CODE_ALPHABET[a[j] % CODE_ALPHABET.length];
+          return code;
+        }
+        function normalizeCode(raw) {
+          var text = String(raw || "").toUpperCase();
+          var m = text.match(/[A-Z2-9]{3}[\s-]?[A-Z2-9]{3}/);
+          var code = m ? m[0].replace(/[\s-]/g, "") : text.replace(/[^A-Z2-9]/g, "");
+          for (var i = 0; i < code.length; i++) {
+            if (CODE_ALPHABET.indexOf(code[i]) === -1) return "";
+          }
+          return code.length === CODE_LENGTH ? code : "";
+        }
+        function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
+        function peerUnavailable() {
+          if (window.Peer) return false;
+          setLobbyMsg("接続用のライブラリを読み込めませんでした。インターネット接続を確認して、ページを再読み込みしてください。CPU対戦はそのまま遊べます。", true);
+          return true;
+        }
+        function playerConn() {
+          return role === "host" ? guestConn : role === "guest" ? hostConn : null;
+        }
+        function sendOn(conn, data) {
+          if (conn && conn.open) {
+            try { conn.send(data); } catch (e) { /* ignore */ }
+          }
+        }
+        function sendPlayer(data) { sendOn(playerConn(), data); }
+        function sendToSpectators(data) {
+          spectators.forEach(function (s) { sendOn(s.conn, data); });
+        }
+        function spectatorNames() {
+          return spectators.map(function (s) { return s.name; });
+        }
+        function currentSpecCount() {
+          return role === "host" ? spectators.length : specCount;
+        }
+
+        function updateRoomBar() {
+          if (!roomCode || connecting) { els.roomBar.classList.remove("show"); return; }
+          els.roomBar.classList.add("show");
+          var count = currentSpecCount();
+          var tail = count > 0 ? "（観戦者" + count + "人）" : "";
+          if (spectatorMode) {
+            els.roomBarText.innerHTML = '<span class="spec-badge">観戦中</span>部屋コード ' +
+              esc(roomCode) + " ／ " + esc(me.name) + " vs " + esc(opp.name) + tail;
+          } else if (role === "host" && !connected) {
+            els.roomBarText.textContent = "部屋コード " + roomCode + " ／ 対戦相手を待っています" + tail;
+          } else {
+            els.roomBarText.textContent = "部屋コード " + roomCode + " ／ 相手：" + opp.name + tail;
+          }
+          els.leaveBtn.textContent = spectatorMode ? "観戦をやめる" :
+            role === "host" ? "部屋を閉じる" : "対戦をやめる";
+        }
+        function refreshLobbyUI() {
+          var inRoom = !!role || connecting;
+          els.makeRoomBtn.disabled = inRoom;
+          els.joinBtn.disabled = inRoom;
+          els.joinSpectateBtn.disabled = inRoom;
+          els.joinCodeInput.disabled = inRoom;
+          els.nameInput.disabled = inRoom;
+          els.resetOnlineBtn.hidden = !connecting;
+          els.resetOnlineBtn.textContent = role === "host" ? "部屋作りをやめる" : "接続をやめる";
+          els.roomOut.hidden = !(role === "host" && roomReady);
+          if (roomCode) els.roomCodeDisplay.textContent = roomCode;
+          renderMembers();
+          updateRoomBar();
+        }
+        function renderMembers() {
+          if (role !== "host" || connecting) { els.membersBox.hidden = true; return; }
+          els.membersBox.hidden = false;
+          var rows = [{ name: me.name, state: "プレイヤー（部屋の主）" }];
+          if (connected) rows.push({ name: opp.name, state: "プレイヤー" });
+          spectators.forEach(function (s) { rows.push({ name: s.name, state: "観戦中" }); });
+          els.membersList.innerHTML = rows.map(function (r) {
+            return "<li><span>" + esc(r.name) + '</span><span class="member-state">' + esc(r.state) + "</span></li>";
+          }).join("");
+        }
+        function broadcastMembers() {
+          if (role !== "host") return;
+          var data = {
+            t: "members",
+            hostName: me.name,
+            guestName: connected ? opp.name : "",
+            spectators: spectatorNames()
+          };
+          sendOn(guestConn, data);
+          sendToSpectators(data);
+          renderMembers();
+          updateRoomBar();
+        }
+
+        function stopCountdown() {
+          if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+        }
+        function clearNetTimers() {
+          if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+          if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+          stopCountdown();
+          if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+        }
+        function ensurePing() {
+          if (pingTimer) return;
+          pingTimer = setInterval(function () {
+            sendPlayer({ t: "ping" });
+            if (role === "host") sendToSpectators({ t: "ping" });
+            if (spectatorMode) sendOn(hostConn, { t: "ping" });
+          }, 15000);
+        }
+        /* 接続が不安定になっても、すぐには切断扱いにせず1分待つ */
+        function watchIce(conn, onLost) {
+          var pc = conn && conn.peerConnection;
+          if (!pc || !pc.addEventListener) return;
+          pc.addEventListener("iceconnectionstatechange", function () {
+            var ice = pc.iceConnectionState;
+            if (ice === "connected" || ice === "completed") {
+              if (graceTimer) {
+                clearTimeout(graceTimer); graceTimer = null;
+                stopCountdown();
+                if (connected || spectatorMode) setStatus("つながり直しました！続けられます");
+              }
+            } else if (ice === "disconnected") {
+              if ((connected || spectatorMode) && !graceTimer) {
+                var deadline = Date.now() + DISCONNECT_GRACE_MS;
+                var tick = function () {
+                  var remain = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+                  setStatus("接続が不安定です…あと" + remain + "秒、復旧を待っています");
+                };
+                tick();
+                stopCountdown();
+                countdownTimer = setInterval(tick, 1000);
+                graceTimer = setTimeout(function () {
+                  graceTimer = null;
+                  stopCountdown();
+                  onLost();
+                }, DISCONNECT_GRACE_MS);
+              }
+            } else if (ice === "failed") {
+              if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; stopCountdown(); }
+              onLost();
+            }
+          });
+        }
+
+        function teardownNet(notify) {
+          clearNetTimers();
+          stopSpecChant();
+          var oldGuest = guestConn, oldHost = hostConn, oldSpecs = spectators, oldPeer = peer;
+          guestConn = null; hostConn = null; spectators = []; peer = null;
+          if (notify) {
+            sendOn(oldGuest, { t: "roomClosed" });
+            oldSpecs.forEach(function (s) { sendOn(s.conn, { t: "roomClosed" }); });
+          }
+          setTimeout(function () {
+            try { if (oldGuest) oldGuest.close(); } catch (e) {}
+            try { if (oldHost) oldHost.close(); } catch (e) {}
+            oldSpecs.forEach(function (s) { try { s.conn.close(); } catch (e) {} });
+            try { if (oldPeer) oldPeer.destroy(); } catch (e) {}
+          }, notify ? 250 : 0);
+          role = "";
+          roomCode = "";
+          connecting = false;
+          roomReady = false;
+          connected = false;
+          spectatorMode = false;
+          specCount = 0;
+          specLeftLocked = false; specRightLocked = false;
+          specChantTurn = -1; specPendingTurn = -1; specResolvedTurn = -1;
+          els.moves.hidden = false;
+          els.inviteBanner.hidden = true;
+        }
+        /* オンライン画面の初期状態に戻す（CPUへ切り替えるときは status を上書きする） */
+        function resetOnline(statusText, lobbyText, isError) {
+          teardownNet(role === "host");
+          els.lobby.hidden = mode !== "online";
+          me.name = myDisplayName();
+          opp.name = "あいて";
+          resetMatch();
+          refreshLobbyUI();
+          if (statusText) setStatus(statusText);
+          setLobbyMsg(lobbyText || "", !!isError);
+        }
+
+        /* ----- host: create a room ----- */
+        function createRoom(attempt) {
+          if (peerUnavailable()) return;
+          attempt = attempt || 0;
+          teardownNet(false);
+          role = "host";
+          connecting = true;
+          roomReady = false;
+          me.name = myDisplayName();
+          opp.name = "あいて";
+          roomCode = makeRoomCode();
+          resetMatch();
+          refreshLobbyUI();
+          setLobbyMsg("部屋を作っています…");
+          setStatus("部屋を作っています…");
+
+          var myPeer;
+          try {
+            myPeer = new window.Peer(peerIdFor(roomCode), { debug: 0 });
+          } catch (e) {
+            resetOnline("部屋を作れませんでした", "部屋を作れませんでした。通信環境を確認してもう一度試してください。", true);
+            return;
+          }
+          peer = myPeer;
+
+          joinTimer = setTimeout(function () {
+            if (peer === myPeer && connecting) {
+              resetOnline("部屋を作れませんでした",
+                "接続サーバーにつながりませんでした。通信環境を確認して、もう一度「部屋を作る」を押してください。", true);
+            }
+          }, CONNECT_WAIT_MS);
+
+          myPeer.on("open", function () {
+            if (peer !== myPeer) return;
+            connecting = false;
+            roomReady = true;
+            if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+            refreshLobbyUI();
+            ensurePing();
+            setStatus("部屋コード " + roomCode + " で相手を待っています…");
+            setLobbyMsg("部屋ができました！コード「" + roomCode + "」を相手に送ってください。相手がコードを入れるだけで対戦が始まります。3人目以降は自動で観戦になります。");
+            broadcastMembers();
+            broadcastState(true);
+          });
+          myPeer.on("connection", function (conn) {
+            if (peer !== myPeer) { try { conn.close(); } catch (e) {} return; }
+            handleIncoming(conn);
+          });
+          myPeer.on("disconnected", function () {
+            /* 仲介サーバーとの接続だけ切れた場合。対戦中の直接接続は続くことが多い */
+            if (peer === myPeer && !myPeer.destroyed) {
+              try { myPeer.reconnect(); } catch (e) { /* ignore */ }
+            }
+          });
+          myPeer.on("error", function (err) {
+            if (peer !== myPeer) return;
+            var type = err && err.type;
+            if (type === "unavailable-id" && connecting && attempt < 5) {
+              /* コードが偶然ぶつかったら、別のコードで作り直す */
+              createRoom(attempt + 1);
+              return;
+            }
+            if (connecting) {
+              resetOnline("部屋を作れませんでした",
+                "部屋を作れませんでした。通信環境を確認して、もう一度試してください。", true);
+            }
+          });
+        }
+
+        function handleIncoming(conn) {
+          var joined = false;
+          var joinTimeout = setTimeout(function () {
+            if (!joined) { try { conn.close(); } catch (e) {} }
+          }, 20000);
+          conn.on("data", function (data) {
+            if (!data || typeof data.t !== "string") return;
+            if (!joined) {
+              if (data.t !== "join") return;
+              joined = true;
+              clearTimeout(joinTimeout);
+              acceptJoin(conn, data);
+              return;
+            }
+            if (conn === guestConn) onPlayerData(data);
+            /* 観戦者からのデータは ping 以外受け付けない */
+          });
+          conn.on("close", function () {
+            clearTimeout(joinTimeout);
+            handleConnGone(conn);
+          });
+          conn.on("error", function () { handleConnGone(conn); });
+        }
+
+        function acceptJoin(conn, data) {
+          var name = String(data.name || "あいて").trim().slice(0, 12) || "あいて";
+          if (!connected && !data.spectateOnly) {
+            guestConn = conn;
+            connected = true;
+            opp.name = name;
+            sendOn(conn, {
+              t: "welcome", role: "player", code: roomCode,
+              hostName: me.name, guestName: name, spectators: spectatorNames()
+            });
+            watchIce(conn, function () { handleConnGone(conn); });
+            els.lobby.hidden = true;
+            resetMatch();
+            setStatus("対戦開始！技を選んでね");
+            setLobbyMsg("");
+            refreshLobbyUI();
+            broadcastMembers();
+            broadcastState(true);
+          } else {
+            var entry = { conn: conn, name: name };
+            spectators.push(entry);
+            sendOn(conn, {
+              t: "welcome", role: "spectator", code: roomCode,
+              hostName: me.name, guestName: connected ? opp.name : "",
+              spectators: spectatorNames()
+            });
+            setLobbyMsg(name + "さんが観戦を始めました！");
+            refreshLobbyUI();
+            broadcastMembers();
+            broadcastState(true);
+          }
+          ensurePing();
+        }
+
+        function handleConnGone(conn) {
+          if (role !== "host") return;
+          if (conn === guestConn) {
+            guestConn = null;
+            connected = false;
+            if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; stopCountdown(); }
+            var goneName = opp.name;
+            opp.name = "あいて";
+            els.lobby.hidden = false;
+            resetMatch();
+            setStatus(goneName + "さんが退出しました。新しい相手を待っています…");
+            setLobbyMsg("相手が退出しました。部屋コード「" + roomCode + "」はそのまま使えます。次の相手がコードを入れて入るのを待ってください。観戦中の人は、一度出て入り直すと対戦できます。");
+            refreshLobbyUI();
+            broadcastMembers();
+            broadcastState(true);
+            return;
+          }
+          for (var i = 0; i < spectators.length; i++) {
+            if (spectators[i].conn === conn) {
+              var entry = spectators.splice(i, 1)[0];
+              setLobbyMsg(entry.name + "さんが観戦をやめました。");
+              refreshLobbyUI();
+              broadcastMembers();
+              return;
+            }
+          }
+        }
+
+        /* ----- guest / spectator: join a room ----- */
+        function joinRoom(spectateOnly) {
+          if (peerUnavailable()) return;
+          var code = normalizeCode(els.joinCodeInput.value);
+          if (!code) {
+            setLobbyMsg("部屋コードは6文字です。もらったコードをそのまま入れてください。", true);
+            els.joinCodeInput.focus();
+            return;
+          }
+          teardownNet(false);
+          connecting = true;
+          roomCode = code;
+          me.name = myDisplayName();
+          opp.name = "あいて";
+          resetMatch();
+          refreshLobbyUI();
+          setStatus("部屋 " + code + " に入っています…");
+
+          var deadline = Date.now() + CONNECT_WAIT_MS;
+          var tick = function () {
+            var remain = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            setLobbyMsg("部屋に入っています…最大1分ほどかかることがあります。あと" + remain + "秒、この画面を開いたまま待ってね。");
+          };
+          tick();
+          stopCountdown();
+          countdownTimer = setInterval(tick, 1000);
+          joinTimer = setTimeout(function () {
+            resetOnline("部屋に入れませんでした",
+              "1分待っても部屋に入れませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認して、もう一度試してください。ネットワークによってはつながらないことがあります。", true);
+          }, CONNECT_WAIT_MS);
+
+          var myPeer;
+          try {
+            myPeer = new window.Peer({ debug: 0 });
+          } catch (e) {
+            resetOnline("部屋に入れませんでした", "接続を始められませんでした。通信環境を確認してもう一度試してください。", true);
+            return;
+          }
+          peer = myPeer;
+
+          myPeer.on("open", function () {
+            if (peer !== myPeer) return;
+            var conn = myPeer.connect(peerIdFor(code), { reliable: true });
+            hostConn = conn;
+            conn.on("open", function () {
+              if (hostConn !== conn) return;
+              sendOn(conn, { t: "join", name: me.name, spectateOnly: !!spectateOnly });
+            });
+            conn.on("data", function (data) {
+              if (hostConn !== conn || !data || typeof data.t !== "string") return;
+              onHostData(data);
+            });
+            conn.on("close", function () {
+              if (hostConn !== conn) return;
+              onHostGone();
+            });
+            conn.on("error", function () {
+              if (hostConn !== conn) return;
+              onHostGone();
+            });
+            watchIce(conn, function () {
+              if (hostConn === conn) onHostGone();
+            });
+          });
+          myPeer.on("disconnected", function () {
+            if (peer === myPeer && !myPeer.destroyed && !connecting) {
+              try { myPeer.reconnect(); } catch (e) { /* ignore */ }
+            }
+          });
+          myPeer.on("error", function (err) {
+            if (peer !== myPeer) return;
+            var type = err && err.type;
+            if (type === "peer-unavailable" && connecting) {
+              resetOnline("部屋が見つかりませんでした",
+                "部屋コード「" + code + "」の部屋が見つかりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認してください。", true);
+            } else if (connecting && (type === "network" || type === "server-error" || type === "socket-error" || type === "socket-closed")) {
+              resetOnline("部屋に入れませんでした",
+                "接続サーバーにつながりませんでした。通信環境を確認して、もう一度試してください。", true);
+            }
+          });
+        }
+
+        function onHostData(data) {
+          if (data.t === "welcome") {
+            connecting = false;
+            clearNetTimers();
+            ensurePing();
+            specCount = Array.isArray(data.spectators) ? data.spectators.length : 0;
+            if (data.role === "spectator") {
+              role = "spectator";
+              spectatorMode = true;
+              phase = "spectate";
+              me.name = String(data.hostName || "プレイヤー1").slice(0, 12);
+              opp.name = String(data.guestName || "対戦相手待ち").slice(0, 12);
+              els.lobby.hidden = true;
+              els.moves.hidden = true;
+              setLobbyMsg("");
+              setStatus("観戦中…対戦の様子を待っています");
+              render();
+              refreshLobbyUI();
+            } else {
+              role = "guest";
+              connected = true;
+              opp.name = String(data.hostName || "あいて").slice(0, 12) || "あいて";
+              me.name = myDisplayName();
+              els.lobby.hidden = true;
+              resetMatch();
+              setStatus("対戦開始！技を選んでね");
+              setLobbyMsg("");
+              refreshLobbyUI();
+            }
+          } else if (data.t === "members") {
+            specCount = Array.isArray(data.spectators) ? data.spectators.length : specCount;
+            updateRoomBar();
+          } else if (data.t === "state" && spectatorMode) {
+            applySpectatorState(data.state);
+          } else if (data.t === "chant" && spectatorMode) {
+            playSpecChant(data.turn | 0);
+          } else if (data.t === "roomClosed") {
+            resetOnline(spectatorMode ? "観戦が終了しました" : "部屋が閉じました",
+              "部屋が閉じました。もう一度遊ぶには、新しい部屋を作るか、新しいコードをもらってください。", true);
+          } else if (role === "guest") {
+            onPlayerData(data);
+          }
+        }
+        function onHostGone() {
+          if (connecting) {
+            resetOnline("部屋に入れませんでした",
+              "部屋につながりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認して、もう一度試してください。ネットワークによってはつながらないことがあります。", true);
+          } else if (spectatorMode) {
+            resetOnline("観戦の接続が切れました",
+              "観戦の接続が切れました。もう一度観戦するには、同じコードで入り直してください（部屋が開いている場合）。", true);
+          } else if (connected) {
+            resetOnline("相手との接続が切れました",
+              "相手との接続が切れました。部屋がまだ開いていれば、同じコードで入り直せます。", true);
+          }
+        }
+
+        /* ----- player-to-player messages ----- */
+        function onPlayerData(data) {
+          if (data.t === "commit") {
+            if (data.turn !== turn) return;
+            oppCommitHash = String(data.hash || "");
+            render();
+            maybeReveal();
+          } else if (data.t === "reveal") {
+            if (data.turn !== turn) return;
+            var move = String(data.move || "");
+            if (!MOVES[move]) return;
+            hashText(turn + ":" + move + ":" + String(data.salt || "")).then(function (h) {
+              if (h !== oppCommitHash) {
+                setStatus("相手の手が確認できませんでした。対戦をやめて入り直してください");
+                return;
+              }
+              oppMove = move;
+              if (myMove) startChant();
+            });
+          } else if (data.t === "rematch") {
+            rematchOpp = true;
+            maybeRematch();
+          }
+        }
+        function maybeReveal() {
+          if (myCommit && oppCommitHash && !revealSent) {
+            revealSent = true;
+            sendPlayer({ t: "reveal", turn: turn, move: myMove, salt: mySalt });
+          }
+        }
+        function maybeRematch() {
+          if (rematchMine && rematchOpp) {
+            resetMatch();
+            setStatus("再戦開始！技を選んでね");
+          } else if (rematchOpp && phase === "over") {
+            setStatus(opp.name + "が再戦を希望しています！");
+          }
+        }
+
+        /* ----- spectators: host broadcasts, spectator renders ----- */
+        function snapshotState() {
+          var statusText;
+          if (!connected) {
+            statusText = "対戦相手を待っています…";
+          } else if (revealed || phase === "over") {
+            statusText = els.status.textContent;
+          } else if (phase === "chant") {
+            statusText = "C! C! レモン!";
+          } else if (myMove && oppCommitHash) {
+            statusText = "両者選択済み！";
+          } else if (myMove) {
+            statusText = me.name + "が選択済み…" + opp.name + "を待っています";
+          } else if (oppCommitHash) {
+            statusText = opp.name + "が選択済み…" + me.name + "を待っています";
+          } else {
+            statusText = "第" + round + "ラウンド！両者考え中…";
+          }
+          return {
+            left: {
+              name: me.name, energy: me.energy, wins: me.wins,
+              move: revealed ? myMove : null, locked: !!myMove
+            },
+            right: {
+              name: connected ? opp.name : "対戦相手待ち",
+              energy: opp.energy, wins: opp.wins,
+              move: revealed ? oppMove : null,
+              locked: !!oppCommitHash || (revealed && !!oppMove)
+            },
+            round: round, turn: turn, phase: phase, revealed: revealed,
+            status: statusText, history: history.slice(0, 8)
+          };
+        }
+        var lastBroadcast = "";
+        function broadcastState(force) {
+          if (role !== "host" || !spectators.length) return;
+          var text = JSON.stringify({ t: "state", state: snapshotState() });
+          if (!force && text === lastBroadcast) return;
+          lastBroadcast = text;
+          spectators.forEach(function (s) {
+            if (s.conn && s.conn.open) {
+              try { s.conn.send(JSON.parse(text)); } catch (e) { /* ignore */ }
+            }
+          });
+        }
+
+        function stopSpecChant() {
+          specChantTimers.forEach(clearTimeout);
+          specChantTimers = [];
+          els.chant.classList.remove("show");
+        }
+        function playSpecChant(turnNo) {
+          if (specChantTurn === turnNo) return;
+          specChantTurn = turnNo;
+          stopSpecChant();
+          var steps = ["C!", "C!", "レモン!"];
+          els.chant.classList.add("show");
+          steps.forEach(function (text, i) {
+            specChantTimers.push(setTimeout(function () {
+              els.chantText.textContent = text;
+              els.chantText.style.animation = "none";
+              void els.chantText.offsetWidth;
+              els.chantText.style.animation = "";
+              playChant(i);
+            }, i * 380));
+          });
+          specChantTimers.push(setTimeout(stopSpecChant, steps.length * 380 + 600));
+        }
+        function applySpectatorState(state) {
+          if (!state || !state.left || !state.right) return;
+          me.name = String(state.left.name || "プレイヤー1").slice(0, 12);
+          opp.name = String(state.right.name || "プレイヤー2").slice(0, 12);
+          me.energy = Math.max(0, Math.min(MAX_ENERGY, state.left.energy | 0));
+          opp.energy = Math.max(0, Math.min(MAX_ENERGY, state.right.energy | 0));
+          me.wins = Math.max(0, state.left.wins | 0);
+          opp.wins = Math.max(0, state.right.wins | 0);
+          round = Math.max(1, state.round | 0);
+          turn = Math.max(1, state.turn | 0);
+          revealed = !!state.revealed;
+          myMove = revealed && MOVES[state.left.move] ? state.left.move : null;
+          oppMove = revealed && MOVES[state.right.move] ? state.right.move : null;
+          if (!myMove || !oppMove) revealed = false;
+          specLeftLocked = !!state.left.locked;
+          specRightLocked = !!state.right.locked;
+          history = Array.isArray(state.history) ? state.history.map(String).slice(0, 8) : [];
+          if (round === 1 && turn === 1 && !revealed && history.length === 0) {
+            specChantTurn = -1; specResolvedTurn = -1;
+          }
+          phase = "spectate";
+          render();
+          renderHistory();
+          updateRoomBar();
+          setStatus(String(state.status || "観戦中…"));
+          els.meCard.classList.remove("winner", "loser");
+          els.oppCard.classList.remove("winner", "loser");
+          if (state.phase === "chant" && !revealed) playSpecChant(turn);
+          if (!revealed) {
+            specPendingTurn = turn;
+          } else {
+            stopSpecChant();
+            var winner = beats(myMove, oppMove) ? "me" : beats(oppMove, myMove) ? "opp" : "draw";
+            if (winner === "me") { els.meCard.classList.add("winner"); els.oppCard.classList.add("loser"); }
+            if (winner === "opp") { els.oppCard.classList.add("winner"); els.meCard.classList.add("loser"); }
+            els.mePose.classList.add("pop");
+            els.oppPose.classList.add("pop");
+            if (specPendingTurn === turn && specResolvedTurn !== turn) {
+              specResolvedTurn = turn;
+              playResult(winner);
+              if (me.wins >= WINS_NEEDED || opp.wins >= WINS_NEEDED) spawnBubbles();
+            }
+          }
+        }
+
+        /* ---------- copy helpers ---------- */
+        function copyText(text, btn, label) {
+          if (!text) return;
+          function done() {
+            btn.textContent = "コピーしました！";
+            setTimeout(function () { btn.textContent = label; }, 1600);
+          }
+          function fallback() {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            try {
+              ta.focus();
+              ta.setSelectionRange(0, text.length);
+              if (document.execCommand && document.execCommand("copy")) { done(); }
+              else setLobbyMsg("コピーできませんでした。コードを長押し（または選択）してコピーしてください。", true);
+            } catch (e) {
+              setLobbyMsg("コピーできませんでした。コードを長押し（または選択）してコピーしてください。", true);
+            }
+            ta.remove();
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fallback);
+          } else fallback();
+        }
+        function inviteMessage() {
+          return "CCレモン対戦しよう！\n部屋コード：" + roomCode +
+            "\nページを開いて「オンライン対戦」→コードを入れて「部屋に入る」を押してね。3人目からは自動で観戦になるよ。";
+        }
+
+        /* ---------- download a clean copy for self-publishing ---------- */
+        function downloadSelf() {
+          try {
+            var clone = document.documentElement.cloneNode(true);
+            function q(sel) { return clone.querySelector(sel); }
+            function qa(sel) { return Array.prototype.slice.call(clone.querySelectorAll(sel)); }
+            qa(".bubble-particle").forEach(function (el) { el.remove(); });
+            qa("input").forEach(function (el) {
+              el.removeAttribute("value");
+              el.removeAttribute("disabled");
+            });
+            q("#moves").innerHTML = "";
+            q("#moves").removeAttribute("hidden");
+            q("#history").innerHTML = '<li class="empty">まだ記録はありません</li>';
+            q("#meWins").innerHTML = ""; q("#oppWins").innerHTML = "";
+            q("#mePose").innerHTML = ""; q("#oppPose").innerHTML = "";
+            q("#mePose").className = "pose"; q("#oppPose").className = "pose";
+            q("#meEnergy").innerHTML = ""; q("#oppEnergy").innerHTML = "";
+            q("#meName").textContent = "あなた"; q("#oppName").textContent = "CPU";
+            q("#meCard").className = "fighter"; q("#oppCard").className = "fighter";
+            q("#roundLabel").innerHTML = "第1ラウンド<br>3本先取";
+            q("#chant").className = "chant";
+            q("#chantText").textContent = "C!";
+            q("#chantText").removeAttribute("style");
+            q("#status").textContent = "技を選んでね！まずはレモンでためよう";
+            q("#rematchRow").className = "rematch-row";
+            var rematch = q("#rematchBtn");
+            rematch.removeAttribute("disabled");
+            rematch.textContent = "もう一回対戦！";
+            q("#tabCpu").setAttribute("aria-selected", "true");
+            q("#tabOnline").setAttribute("aria-selected", "false");
+            var sound = q("#soundBtn");
+            sound.textContent = "音：ON";
+            sound.setAttribute("aria-pressed", "true");
+            q("#lobby").hidden = true;
+            q("#inviteBanner").hidden = true;
+            q("#inviteBanner").textContent = "";
+            q("#roomOut").hidden = true;
+            q("#roomCodeDisplay").textContent = "------";
+            q("#membersBox").hidden = true;
+            q("#membersList").innerHTML = "";
+            q("#resetOnlineBtn").hidden = true;
+            q("#lobbyMsg").textContent = "";
+            q("#lobbyMsg").className = "lobby-msg";
+            q("#roomBar").className = "room-bar";
+            q("#roomBarText").textContent = "接続中";
+            q("#leaveBtn").textContent = "対戦をやめる";
+            ["#makeRoomBtn", "#joinBtn", "#joinSpectateBtn", "#copyCodeBtn", "#copyInviteBtn", "#copyCodeBtn2"]
+              .forEach(function (sel) { q(sel).removeAttribute("disabled"); });
+            q("#publishMsg").textContent = "";
+            var html = "<!doctype html>\n" + clone.outerHTML + "\n";
+            var blob = new Blob([html], { type: "text/html;charset=utf-8" });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = "index.html";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+            els.publishMsg.textContent = "ダウンロードしました。この index.html を静的ホスティングに置けば公開できます。";
+          } catch (e) {
+            els.publishMsg.textContent = "ダウンロードできませんでした。別のブラウザで開いて試してください。";
+          }
+        }
+
+        /* ---------- mode switching ---------- */
+        function setMode(next) {
+          if (mode === next) return;
+          mode = next;
+          els.tabCpu.setAttribute("aria-selected", mode === "cpu" ? "true" : "false");
+          els.tabOnline.setAttribute("aria-selected", mode === "online" ? "true" : "false");
+          teardownNet(role === "host");
+          if (mode === "cpu") {
+            els.lobby.hidden = true;
+            me.name = "あなた";
+            opp.name = "CPU";
+            resetMatch();
+            refreshLobbyUI();
+            setStatus("技を選んでね！まずはレモンでためよう");
+          } else {
+            els.lobby.hidden = false;
+            me.name = myDisplayName();
+            opp.name = "あいて";
+            resetMatch();
+            refreshLobbyUI();
+            setStatus("部屋を作るか、もらったコードを入れてね");
+            setLobbyMsg("");
+          }
+        }
+
+        /* ---------- open from a #room=CODE link ---------- */
+        function initFromHash() {
+          var hash = window.location.hash || "";
+          var m = hash.match(/#room=([A-Za-z2-9-]{6,9})/);
+          if (m) {
+            var code = normalizeCode(m[1]);
+            if (!code) return;
+            if (role || connecting) return;
+            if (mode !== "online") setMode("online");
+            els.joinCodeInput.value = code;
+            els.inviteBanner.hidden = false;
+            els.inviteBanner.textContent = "部屋コード「" + code + "」が入っています！名前を入れて「部屋に入る」を押してね。";
+            setStatus("部屋コード " + code + " に入ろう！");
+            els.lobby.scrollIntoView({ block: "start" });
+            return;
+          }
+          if (/#[irst]=/.test(hash)) {
+            if (mode !== "online") setMode("online");
+            els.inviteBanner.hidden = false;
+            els.inviteBanner.textContent = "招待リンク方式は終了しました。部屋を作った人から6文字の部屋コードをもらって、下の欄に入れてください。";
+            setStatus("部屋コードを入れてね");
+          }
+        }
+
+        /* ---------- events ---------- */
+        els.tabCpu.addEventListener("click", function () { setMode("cpu"); });
+        els.tabOnline.addEventListener("click", function () { setMode("online"); });
+        els.makeRoomBtn.addEventListener("click", function () { createRoom(0); });
+        els.joinBtn.addEventListener("click", function () { joinRoom(false); });
+        els.joinSpectateBtn.addEventListener("click", function () { joinRoom(true); });
+        els.joinCodeInput.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") joinRoom(false);
+        });
+        els.joinCodeInput.addEventListener("input", function () {
+          els.joinCodeInput.value = els.joinCodeInput.value.toUpperCase();
+        });
+        els.copyCodeBtn.addEventListener("click", function () {
+          copyText(roomCode, els.copyCodeBtn, "コードをコピー");
+        });
+        els.copyCodeBtn2.addEventListener("click", function () {
+          copyText(roomCode, els.copyCodeBtn2, "コードをコピー");
+        });
+        els.copyInviteBtn.addEventListener("click", function () {
+          copyText(inviteMessage(), els.copyInviteBtn, "招待メッセージをコピー");
+        });
+        els.resetOnlineBtn.addEventListener("click", function () {
+          resetOnline("部屋を作るか、もらったコードを入れてね", "");
+        });
+        els.leaveBtn.addEventListener("click", function () {
+          if (spectatorMode) {
+            resetOnline("観戦をやめました。部屋を作るか、コードを入れてね", "");
+          } else if (role === "host") {
+            resetOnline("部屋を閉じました。もう一度部屋を作れます", "");
+          } else {
+            resetOnline("対戦をやめました。部屋を作るか、コードを入れてね", "");
+          }
+        });
+        els.nameInput.addEventListener("change", function () {
+          if (mode === "online" && !role && !connecting) {
+            me.name = myDisplayName();
+            render();
+          }
+        });
+        els.rematchBtn.addEventListener("click", function () {
+          if (mode === "cpu") {
+            resetMatch();
+            setStatus("再戦開始！技を選んでね");
+          } else if (connected) {
+            rematchMine = true;
+            els.rematchBtn.disabled = true;
+            els.rematchBtn.textContent = "相手の返事を待っています…";
+            sendPlayer({ t: "rematch" });
+            maybeRematch();
+          }
+        });
+        els.soundBtn.addEventListener("click", function () {
+          soundOn = !soundOn;
+          els.soundBtn.textContent = soundOn ? "音：ON" : "音：OFF";
+          els.soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+          if (soundOn) beep(880, 0.15, 0, "triangle");
+        });
+        els.downloadBtn.addEventListener("click", downloadSelf);
+
+        resetMatch();
+        render();
+        refreshLobbyUI();
+        initFromHash();
+        window.addEventListener("hashchange", initFromHash);
+      })();
+    </script>
+  </body>
+</html>
