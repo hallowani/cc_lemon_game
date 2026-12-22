@@ -10,12 +10,13 @@
       CCレモン対戦（部屋コード方式）
       このファイル1つで動きます。Netlify Drop や GitHub Pages などの
       静的ホスティングに index.html として置けば、そのまま公開できます。
-      部屋コードの接続仲介には PeerJS の無料サーバーを使います。
+      対戦データは公開の中継サーバー（MQTT）経由でやり取りするので、
+      違うWi-Fi同士でも、直接接続ができない回線同士でも対戦できます。
     -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet" />
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <style>
       :root {
         color-scheme: light dark;
@@ -310,6 +311,80 @@
       .move.selected { outline: 4px solid var(--green); outline-offset: 2px; transform: translateY(-4px); }
       .move:disabled { opacity: 0.45; box-shadow: 0 3px 0 var(--shadow); }
 
+      /* ---------- spectator comments ---------- */
+      .comment-flow {
+        position: absolute; inset: 0; overflow: hidden;
+        pointer-events: none; z-index: 7;
+      }
+      .flow-comment {
+        position: absolute; left: 0; max-width: 82%;
+        background: var(--panel); color: var(--ink);
+        border: 2px solid var(--line); border-radius: 999px;
+        padding: 6px 16px; font-size: 15px; font-weight: 800;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        box-shadow: 0 3px 0 var(--shadow); opacity: 0.94;
+        will-change: transform;
+      }
+      .comment-panel {
+        background: var(--panel); border: 3px solid var(--line); border-radius: 24px;
+        box-shadow: 0 6px 0 var(--shadow); padding: 18px; margin-bottom: 18px;
+      }
+      .comment-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 10px; flex-wrap: wrap; margin-bottom: 4px;
+      }
+      .comment-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
+      .comment-head .comment-scope { font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
+      .comment-hint { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--ink-soft); line-height: 1.6; }
+      .comment-list {
+        list-style: none; margin: 0 0 12px; padding: 12px;
+        background: var(--panel-2); border: 2px dashed var(--green); border-radius: 18px;
+        max-height: 224px; overflow-y: auto;
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .comment-list .empty { color: var(--ink-soft); font-size: 13.5px; font-weight: 700; text-align: center; padding: 10px 4px; }
+      .comment-item {
+        align-self: flex-start; max-width: 92%;
+        background: var(--panel); border: 2px solid var(--line); border-radius: 16px;
+        padding: 7px 13px 8px; line-height: 1.55;
+      }
+      .comment-item.mine { align-self: flex-end; background: var(--lemon); color: #173d24; }
+      .comment-item.system {
+        align-self: center; background: transparent; border: 0;
+        color: var(--ink-soft); font-size: 13px; font-weight: 800; text-align: center; padding: 2px 8px;
+      }
+      .comment-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+      .comment-name { font-size: 12.5px; font-weight: 800; }
+      .comment-badge {
+        font-size: 11px; font-weight: 800; border-radius: 999px; padding: 1px 9px; color: #fff;
+      }
+      .comment-badge.spec { background: var(--barrier); }
+      .comment-badge.player { background: var(--green); }
+      .comment-text { display: block; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+      .comment-stamps { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+      .stamp-btn {
+        border: 2px solid var(--line); background: var(--panel-2); color: var(--ink);
+        border-radius: 999px; font-size: 14px; font-weight: 800;
+        padding: 8px 16px; min-height: 42px; box-shadow: 0 3px 0 var(--shadow);
+      }
+      .stamp-btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--shadow); }
+      .stamp-btn:disabled { background: var(--disabled); color: var(--ink-soft); }
+      .comment-form { display: flex; gap: 10px; align-items: stretch; }
+      .comment-form input {
+        flex: 1; min-width: 0; border: 3px solid var(--line); border-radius: 16px;
+        background: var(--panel); color: var(--ink); font-size: 16px; font-weight: 700;
+        padding: 11px 14px; min-height: 54px;
+      }
+      .comment-send {
+        flex-shrink: 0; border: 3px solid var(--line); border-radius: 16px;
+        background: var(--green); color: #fff; font-size: 16px; font-weight: 800;
+        padding: 11px 22px; min-height: 54px; box-shadow: 0 4px 0 var(--shadow);
+      }
+      @media (prefers-color-scheme: dark) { .comment-send { color: #0c2b1a; background: var(--lemon); } }
+      .comment-send:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--shadow); }
+      .comment-send:disabled { background: var(--disabled); color: var(--ink-soft); }
+      .comment-count { text-align: right; font-size: 12px; font-weight: 800; color: var(--ink-soft); margin-top: 6px; }
+
       /* ---------- bottom panels ---------- */
       .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
       .card {
@@ -350,6 +425,11 @@
         .energy .e-label { display: none; }
         .tab { padding: 9px 14px; font-size: 14px; }
         .room-bar { border-radius: 22px; }
+        .comment-panel { padding: 14px; }
+        .comment-list { max-height: 190px; padding: 10px; }
+        .comment-item { max-width: 96%; }
+        .comment-send { padding: 11px 16px; }
+        .flow-comment { font-size: 13.5px; padding: 5px 12px; }
       }
       @media (prefers-reduced-motion: reduce) {
         .pose.pop svg, .chant span, .bubble-particle { animation: none; }
@@ -369,7 +449,7 @@
 
       <section class="lobby" id="lobby" hidden>
         <h2>部屋コードで対戦</h2>
-        <p>部屋を作って、6文字のコードを相手に送るだけ。相手は同じページを開いてコードを入れれば、そのまま対戦が始まります。2人そろった部屋に3人目以降が入ると、自動で観戦になります。部屋を作った画面は、対戦が終わるまで開いたままにしてください。</p>
+        <p>部屋を作って、6文字のコードを相手に送るだけ。相手は同じページを開いてコードを入れれば、そのまま対戦が始まります。違うWi-Fi同士でもつながります。2人そろった部屋に3人目以降が入ると、自動で観戦になります。観戦者はコメントで応援できて、コメントは対戦画面に流れてプレイヤーにも届きます。部屋を作った画面は、対戦が終わるまで開いたままにしてください。</p>
         <div class="invite-banner" id="inviteBanner" hidden></div>
         <label for="nameInput">あなたの名前</label>
         <input id="nameInput" maxlength="12" placeholder="あなた" autocomplete="off" />
@@ -392,7 +472,7 @@
             <input class="code-input" id="joinCodeInput" maxlength="9" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" />
             <button class="big-btn" id="joinBtn">部屋に入る</button>
             <button class="copy-btn" id="joinSpectateBtn">観戦だけで入る</button>
-            <p class="step-note">すでに対戦中の部屋に入ると、自動で観戦になります。両者の手は公開されるまで観戦者にも見えません。</p>
+            <p class="step-note">すでに対戦中の部屋に入ると、自動で観戦になります。観戦中はコメントで応援できます。両者の手は公開されるまで観戦者にも見えません。</p>
           </div>
         </div>
         <div id="membersBox" hidden>
@@ -401,7 +481,7 @@
         </div>
         <button class="copy-btn" id="resetOnlineBtn" hidden style="margin-top:14px;">接続をやめる</button>
         <div class="lobby-msg" id="lobbyMsg" aria-live="polite"></div>
-        <p class="step-note" style="margin:10px 0 0;">コードを知っている人は誰でも入れるので、知らない人に公開しないでください。</p>
+        <p class="step-note" style="margin:10px 0 0;">対戦データは暗号化して中継サーバー（公開のMQTTサーバー）を経由します。相手にあなたのIPアドレスは見えませんが、コードを知っている人は誰でも部屋に入れるので、知らない人に公開しないでください。名前欄やコメントに個人情報は入れないでください。コメントは部屋の全員に見えます。つながらないときは、両方ともページを再読み込みして最新版にしてください。</p>
       </section>
 
       <div class="room-bar" id="roomBar">
@@ -430,6 +510,7 @@
           <div class="energy" id="oppEnergy" aria-label="相手のエネルギー"></div>
         </div>
         <div class="chant" id="chant"><span id="chantText">C!</span></div>
+        <div class="comment-flow" id="commentFlow" aria-hidden="true"></div>
       </section>
 
       <div class="status" id="status" aria-live="polite">技を選んでね！まずはレモンでためよう</div>
@@ -439,6 +520,29 @@
       </div>
 
       <section class="moves" id="moves" aria-label="技を選ぶ"></section>
+
+      <section class="comment-panel" id="commentPanel" hidden aria-label="観戦コメント">
+        <div class="comment-head">
+          <h2>観戦コメント</h2>
+          <span class="comment-scope">部屋のみんなに表示されます</span>
+        </div>
+        <p class="comment-hint" id="commentHint">観戦しながら応援しよう！</p>
+        <ul class="comment-list" id="commentList" aria-live="polite" aria-label="コメント一覧">
+          <li class="empty">まだコメントはありません。観戦しながら応援しよう！</li>
+        </ul>
+        <div class="comment-stamps" aria-label="応援スタンプ">
+          <button type="button" class="stamp-btn" data-stamp="がんばれ！">がんばれ！</button>
+          <button type="button" class="stamp-btn" data-stamp="ナイス！">ナイス！</button>
+          <button type="button" class="stamp-btn" data-stamp="どきどき…">どきどき…</button>
+          <button type="button" class="stamp-btn" data-stamp="レモン！">レモン！</button>
+        </div>
+        <label for="commentInput" style="display:block;font-size:13px;font-weight:800;margin-bottom:6px;">コメントを送る</label>
+        <div class="comment-form">
+          <input id="commentInput" maxlength="60" placeholder="応援コメントを書いてね" autocomplete="off" />
+          <button type="button" class="comment-send" id="commentSendBtn">送る</button>
+        </div>
+        <div class="comment-count" id="commentCount">0 / 60</div>
+      </section>
 
       <div class="bottom">
         <section class="card">
@@ -464,7 +568,7 @@
           <li><b>Netlify Drop</b> や <b>GitHub Pages</b> などの静的ホスティングに、そのファイルを置く</li>
           <li>できた公開URLを相手に送る。あとは部屋コードを送るだけで対戦できる</li>
         </ol>
-        <p class="step-note">このファイル1つで動きます（接続の仲介にPeerJSの無料サーバーを使うので、インターネット接続は必要です）。公開URLの末尾に <b>#room=コード</b> を付けると、開いたときにコードが自動で入ります。</p>
+        <p class="step-note">このファイル1つで動きます（対戦データの中継に公開サーバーを使うので、インターネット接続は必要です）。公開URLの末尾に <b>#room=コード</b> を付けると、開いたときにコードが自動で入ります。</p>
         <button class="big-btn" id="downloadBtn" style="max-width:420px;">index.html をダウンロード</button>
         <div class="publish-msg" id="publishMsg" aria-live="polite"></div>
       </section>
@@ -525,7 +629,9 @@
         var history = [];
         var soundOn = true;
 
-        /* online: room code via PeerJS cloud signaling, game data is P2P.
+        /* online: room code, game data goes through public MQTT relay
+           servers (see relay transport below), so players on different
+           networks / behind strict NAT can still connect.
            The room creator (host) is player 1 and relays state to spectators.
            First joiner becomes player 2; everyone after that spectates. */
         var peer = null;
@@ -538,9 +644,8 @@
         var hostConn = null;        // guest/spectator -> host
         var spectators = [];        // host side: [{conn, name}]
         var specCount = 0;          // guest/spectator side: how many are watching
-        var joinTimer = null, countdownTimer = null, graceTimer = null, pingTimer = null;
+        var joinTimer = null, countdownTimer = null, pingTimer = null;
         var CONNECT_WAIT_MS = 60000;     // 部屋に入るまで待つ時間
-        var DISCONNECT_GRACE_MS = 60000; // 接続が不安定になってから切断とみなすまで
         var mySalt = "", myCommit = null, oppCommitHash = null, revealSent = false;
         var rematchMine = false, rematchOpp = false;
 
@@ -549,6 +654,17 @@
         var specLeftLocked = false, specRightLocked = false;
         var specChantTurn = -1, specPendingTurn = -1, specResolvedTurn = -1;
         var specChantTimers = [];
+        var lastStateSeq = 0;
+
+        /* spectator comments: the host receives them, stamps the sender's
+           real name/role on them, and relays them to the whole room */
+        var COMMENT_MAX = 60;
+        var COMMENT_KEEP = 50;
+        var COMMENT_COOLDOWN_MS = 700;
+        var comments = [];
+        var commentSeq = 0;
+        var lastCommentSentAt = 0;
+        var flowLane = 0;
 
         /* ---------- dom ---------- */
         function $(id) { return document.getElementById(id); }
@@ -573,6 +689,10 @@
           roundLabel: $("roundLabel"), chant: $("chant"), chantText: $("chantText"),
           status: $("status"), rematchRow: $("rematchRow"), rematchBtn: $("rematchBtn"),
           moves: $("moves"), history: $("history"),
+          commentPanel: $("commentPanel"), commentHint: $("commentHint"),
+          commentList: $("commentList"), commentFlow: $("commentFlow"),
+          commentInput: $("commentInput"), commentSendBtn: $("commentSendBtn"),
+          commentCount: $("commentCount"),
           downloadBtn: $("downloadBtn"), publishMsg: $("publishMsg")
         };
 
@@ -700,6 +820,209 @@
           els.history.innerHTML = history.slice(0, 8).map(function (h) {
             return "<li>" + esc(h) + "</li>";
           }).join("");
+        }
+
+        /* ---------- spectator comments ---------- */
+        function cleanCommentText(text) {
+          return String(text || "")
+            .replace(/[\u0000-\u001f\u007f]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, COMMENT_MAX);
+        }
+        function renderComments() {
+          els.commentList.innerHTML = "";
+          if (!comments.length) {
+            var empty = document.createElement("li");
+            empty.className = "empty";
+            empty.textContent = "まだコメントはありません。観戦しながら応援しよう！";
+            els.commentList.appendChild(empty);
+            return;
+          }
+          comments.forEach(function (c) {
+            var li = document.createElement("li");
+            if (c.role === "system") {
+              li.className = "comment-item system";
+              li.textContent = c.text;
+            } else {
+              li.className = "comment-item" + (c.mine ? " mine" : "");
+              var meta = document.createElement("span");
+              meta.className = "comment-meta";
+              var name = document.createElement("span");
+              name.className = "comment-name";
+              name.textContent = c.name;
+              var badge = document.createElement("span");
+              badge.className = "comment-badge " + (c.role === "spectator" ? "spec" : "player");
+              badge.textContent = c.role === "spectator" ? "観戦" : "プレイヤー";
+              meta.appendChild(name);
+              meta.appendChild(badge);
+              var body = document.createElement("span");
+              body.className = "comment-text";
+              body.textContent = c.text;
+              li.appendChild(meta);
+              li.appendChild(body);
+            }
+            els.commentList.appendChild(li);
+          });
+          els.commentList.scrollTop = els.commentList.scrollHeight;
+        }
+        function floatComment(comment) {
+          if (comment.role === "system") return;
+          if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          if (els.commentFlow.childElementCount >= 8) return;
+          var el = document.createElement("div");
+          el.className = "flow-comment";
+          el.textContent = comment.text;
+          var lanes = [10, 50, 90, 130];
+          el.style.top = lanes[flowLane % lanes.length] + "px";
+          flowLane++;
+          els.commentFlow.appendChild(el);
+          var startX = els.arena.clientWidth || 320;
+          var done = function () { if (el.parentNode) el.remove(); };
+          if (el.animate) {
+            var anim = el.animate(
+              [
+                { transform: "translateX(" + startX + "px)" },
+                { transform: "translateX(-110%)" }
+              ],
+              { duration: 6500, easing: "linear" }
+            );
+            if (anim) anim.onfinish = done;
+            setTimeout(done, 7000);
+          } else {
+            el.style.transform = "translateX(" + Math.max(0, startX - el.offsetWidth - 8) + "px)";
+            setTimeout(done, 3500);
+          }
+        }
+        function addComment(raw, shouldFloat) {
+          if (!raw || typeof raw !== "object") return;
+          var text = cleanCommentText(raw.text);
+          if (!text) return;
+          var id = String(raw.id || "").slice(0, 40);
+          if (id) {
+            for (var i = 0; i < comments.length; i++) {
+              if (comments[i].id === id) return;
+            }
+          }
+          var comment = {
+            id: id,
+            name: String(raw.name || "名無し").trim().slice(0, 12) || "名無し",
+            role: raw.role === "spectator" || raw.role === "system" ? raw.role : "player",
+            text: text,
+            mine: !!raw.mine
+          };
+          comments.push(comment);
+          if (comments.length > COMMENT_KEEP) {
+            comments = comments.slice(comments.length - COMMENT_KEEP);
+          }
+          renderComments();
+          if (shouldFloat) floatComment(comment);
+        }
+        function clearComments() {
+          comments = [];
+          els.commentFlow.innerHTML = "";
+          els.commentInput.value = "";
+          els.commentCount.textContent = "0 / " + COMMENT_MAX;
+          renderComments();
+        }
+        function canComment() {
+          if (!role || connecting) return false;
+          if (role === "host") return roomReady;
+          return !!(hostConn && hostConn.open);
+        }
+        function updateCommentUI() {
+          var show = !!role && !connecting;
+          els.commentPanel.hidden = !show;
+          var enabled = canComment();
+          els.commentInput.disabled = !enabled;
+          els.commentSendBtn.disabled = !enabled;
+          Array.prototype.forEach.call(
+            els.commentPanel.querySelectorAll(".stamp-btn"),
+            function (btn) { btn.disabled = !enabled; }
+          );
+          els.commentHint.textContent = spectatorMode
+            ? "観戦コメントは対戦画面に流れて、プレイヤーにも届きます。"
+            : "観戦者のコメントが対戦画面に流れます。ここから返事もできます。";
+        }
+        function makeComment(name, commentRole, text) {
+          return {
+            id: "c" + Date.now().toString(36) + "-" + (++commentSeq),
+            name: name,
+            role: commentRole,
+            text: text
+          };
+        }
+        function publicComment(comment, mine) {
+          return {
+            id: comment.id, name: comment.name, role: comment.role,
+            text: comment.text, mine: !!mine
+          };
+        }
+        /* host only: show it here and relay it to the guest + every spectator.
+           senderConn is null when the host wrote it (or for system notes). */
+        function distributeComment(comment, senderConn) {
+          addComment(publicComment(comment, !senderConn && comment.role !== "system"), true);
+          sendOn(guestConn, {
+            t: "comment",
+            comment: publicComment(comment, !!senderConn && senderConn === guestConn)
+          });
+          spectators.forEach(function (s) {
+            sendOn(s.conn, {
+              t: "comment",
+              comment: publicComment(comment, s.conn === senderConn)
+            });
+          });
+        }
+        function systemComment(text) {
+          if (role !== "host") return;
+          distributeComment(makeComment("", "system", text), null);
+        }
+        /* host only: a comment arrived from the guest or a spectator.
+           The sender's name/role come from the connection, never the payload. */
+        function handleCommentFrom(conn, data) {
+          var now = Date.now();
+          if (now - (conn._commentAt || 0) < COMMENT_COOLDOWN_MS) return;
+          var text = cleanCommentText(data && data.text);
+          if (!text) return;
+          var name = "", commentRole = "";
+          if (conn === guestConn) {
+            name = opp.name;
+            commentRole = "player";
+          } else {
+            for (var i = 0; i < spectators.length; i++) {
+              if (spectators[i].conn === conn) {
+                name = spectators[i].name;
+                commentRole = "spectator";
+                break;
+              }
+            }
+          }
+          if (!commentRole) return;
+          conn._commentAt = now;
+          distributeComment(makeComment(name, commentRole, text), conn);
+        }
+        function sendCommentHistory(conn) {
+          if (!comments.length) return;
+          sendOn(conn, {
+            t: "commentHistory",
+            comments: comments.slice(-20).map(function (c) {
+              return publicComment(c, false);
+            })
+          });
+        }
+        function sendComment(rawText) {
+          var text = cleanCommentText(rawText);
+          if (!text || !canComment()) return false;
+          var now = Date.now();
+          if (now - lastCommentSentAt < COMMENT_COOLDOWN_MS) return false;
+          lastCommentSentAt = now;
+          if (role === "host") {
+            distributeComment(makeComment(me.name, "player", text), null);
+          } else {
+            /* 部屋の主が名前を付けて全員へ中継したものが戻ってきて表示される */
+            sendOn(hostConn, { t: "comment", text: text });
+          }
+          return true;
         }
 
         /* ---------- game logic ---------- */
@@ -875,10 +1198,467 @@
           }
         }
 
-        /* ---------- online: room code (PeerJS) ---------- */
+        /* ---------- online: room code (relay servers) ---------- */
         var CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 紛らわしい文字を除く
         var CODE_LENGTH = 6;
-        var PEER_PREFIX = "cclemon-v1-";
+
+        /* ===== relay transport start =====
+           違うWi-Fi同士でもつながるよう、ブラウザ同士の直接接続は使わず、
+           全員が公開の中継サーバー（MQTT over WebSocket）へ接続して、
+           部屋コードごとのトピックでメッセージをやり取りする。
+           トピック名は部屋コードのハッシュ、メッセージは部屋コードから
+           作った鍵で暗号化するので、コードを知らない人は部屋を見つけたり
+           入り込んだり、名前や手をのぞいたりできない。
+           中継サーバーは3台に同時接続し、同じメッセージを全台へ送って
+           受信側で重複を取り除くので、どれか1台が落ちていても、
+           どれか1台にしかつながらない回線同士でも対戦できる。
+           ゲーム側からは PeerJS 互換の最小API
+           （peer.on / peer.connect / peer.destroy / conn.send / conn.on / conn.close）
+           として使える。DOMには依存しない。 */
+        var RELAY_BROKERS = [
+          "wss://broker.hivemq.com:8884/mqtt",
+          "wss://broker.emqx.io:8084/mqtt",
+          "wss://test.mosquitto.org:8081/mqtt"
+        ];
+        function relayRandomId() {
+          var a = new Uint8Array(9);
+          var c = (typeof window !== "undefined" && window.crypto) ||
+            (typeof crypto !== "undefined" ? crypto : null);
+          if (c && c.getRandomValues) c.getRandomValues(a);
+          else for (var i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+          return Array.prototype.map.call(a, function (b) {
+            return ("0" + b.toString(16)).slice(-2);
+          }).join("");
+        }
+        function relayBytesToB64(bytes) {
+          var bin = "";
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin);
+        }
+        function relayB64ToBytes(b64) {
+          var bin = atob(b64);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes;
+        }
+        function RelayConn(peer, remoteId) {
+          this.peer = peer;
+          this.remoteId = remoteId; // host側: 相手のclientId / guest側: "host"
+          this.open = false;
+          this.closed = false;
+          this.peerConnection = null;
+          this.lastSeen = Date.now();
+          this.willTimer = null;
+          this.retryTimer = null;
+          this.handshakeTimer = null;
+          this.handlers = {};
+        }
+        RelayConn.prototype.on = function (ev, cb) {
+          (this.handlers[ev] = this.handlers[ev] || []).push(cb);
+          return this;
+        };
+        RelayConn.prototype.emitLocal = function (ev, arg) {
+          var list = this.handlers[ev] || [];
+          for (var i = 0; i < list.length; i++) {
+            try { list[i](arg); } catch (e) { /* ignore */ }
+          }
+        };
+        RelayConn.prototype.send = function (data) {
+          if (this.closed) return;
+          this.peer.publishEnvelope({ kind: "data", to: this.remoteId, data: data });
+        };
+        RelayConn.prototype.close = function () {
+          if (this.closed) return;
+          this.closed = true;
+          this.open = false;
+          this.peer.publishEnvelope({ kind: "bye", to: this.remoteId });
+          this.peer.forgetConn(this);
+        };
+        RelayConn.prototype.remoteGone = function () {
+          if (this.closed) return;
+          this.closed = true;
+          this.open = false;
+          this.peer.forgetConn(this);
+          this.emitLocal("close");
+        };
+
+        function RelayPeer(code, isHost, opts) {
+          opts = opts || {};
+          this.code = code;
+          this.isHost = !!isHost;
+          this.topic = null;   // 鍵の準備ができてから決まる
+          this.key = null;     // 部屋コードから作る暗号化の鍵
+          this.keyReady = null;
+          this.sendChain = Promise.resolve();
+          this.recvChain = Promise.resolve();
+          this.clientId = relayRandomId();
+          this.seq = 0;
+          this.seen = {};
+          this.seenQueue = [];
+          this.handlers = {};
+          this.conns = {};
+          this.clients = [];
+          this.destroyed = false;
+          this.failed = false;
+          this.claimed = false;  // host: 部屋の主として確定したか
+          this.ready = false;    // どれか1台の中継サーバーにつながったか
+          this.hostId = null;    // guest側: 部屋の主のclientId
+          this.disconnected = false;
+          this.probeMs = opts.probeMs != null ? opts.probeMs : 1800;
+          this.handshakeMs = opts.handshakeMs != null ? opts.handshakeMs : 25000;
+          this.hbMs = opts.hbMs != null ? opts.hbMs : 8000;
+          this.livenessMs = opts.livenessMs != null ? opts.livenessMs : 70000;
+          this.willMs = opts.willMs != null ? opts.willMs : 20000;
+          this.brokerWaitMs = opts.brokerWaitMs != null ? opts.brokerWaitMs : 15000;
+          this.brokers = opts.brokers || RELAY_BROKERS;
+          this.timers = [];
+          this.unloadHandler = null;
+          this.start();
+        }
+        RelayPeer.prototype.on = function (ev, cb) {
+          (this.handlers[ev] = this.handlers[ev] || []).push(cb);
+          return this;
+        };
+        RelayPeer.prototype.emitLocal = function (ev, arg) {
+          var list = this.handlers[ev] || [];
+          for (var i = 0; i < list.length; i++) {
+            try { list[i](arg); } catch (e) { /* ignore */ }
+          }
+        };
+        RelayPeer.prototype.markSeen = function (id) {
+          if (this.seen[id]) return true;
+          this.seen[id] = true;
+          this.seenQueue.push(id);
+          if (this.seenQueue.length > 3000) {
+            var drop = this.seenQueue.splice(0, 1500);
+            for (var i = 0; i < drop.length; i++) delete this.seen[drop[i]];
+          }
+          return false;
+        };
+        RelayPeer.prototype.encryptEnvelope = function (env) {
+          if (!this.key) return Promise.reject(new Error("no key"));
+          var subtle = crypto.subtle;
+          var iv = new Uint8Array(12);
+          crypto.getRandomValues(iv);
+          return subtle.encrypt(
+            { name: "AES-GCM", iv: iv }, this.key,
+            new TextEncoder().encode(JSON.stringify(env))
+          ).then(function (ct) {
+            return JSON.stringify({
+              v: 2, iv: relayBytesToB64(iv), ct: relayBytesToB64(new Uint8Array(ct))
+            });
+          });
+        };
+        RelayPeer.prototype.publishEnvelope = function (env) {
+          if (this.destroyed && env.kind !== "bye") return;
+          env.v = 1;
+          env.from = this.clientId;
+          env.id = this.clientId + ":" + (++this.seq);
+          this.markSeen(env.id);
+          var self = this;
+          var clients = this.clients.slice();
+          /* 暗号化は非同期なので、送信順が入れ替わらないよう直列化する */
+          this.sendChain = this.sendChain.then(function () {
+            return self.keyReady;
+          }).then(function () {
+            return self.encryptEnvelope(env);
+          }).then(function (text) {
+            for (var i = 0; i < clients.length; i++) {
+              try { clients[i].publish(self.topic, text, { qos: 1 }); } catch (e) { /* ignore */ }
+            }
+          }).catch(function () { /* ignore */ });
+        };
+        RelayPeer.prototype.forgetConn = function (conn) {
+          if (conn.willTimer) { clearTimeout(conn.willTimer); conn.willTimer = null; }
+          if (conn.retryTimer) { clearInterval(conn.retryTimer); conn.retryTimer = null; }
+          if (conn.handshakeTimer) { clearTimeout(conn.handshakeTimer); conn.handshakeTimer = null; }
+          if (this.conns[conn.remoteId] === conn) delete this.conns[conn.remoteId];
+        };
+        RelayPeer.prototype.touchConn = function (conn) {
+          conn.lastSeen = Date.now();
+          if (conn.willTimer) { clearTimeout(conn.willTimer); conn.willTimer = null; }
+        };
+        RelayPeer.prototype.prepareKey = function () {
+          var self = this;
+          var subtle = (typeof crypto !== "undefined" && crypto.subtle) || null;
+          if (!subtle) return Promise.reject(new Error("no webcrypto"));
+          var enc = new TextEncoder();
+          /* トピック名も暗号化の鍵も、部屋コードから時間をかけて作る。
+             中継サーバーをのぞいた人が部屋コードを総当たりしにくくするため。 */
+          return subtle.importKey("raw", enc.encode(this.code), "PBKDF2", false, ["deriveBits"])
+            .then(function (baseKey) {
+              return subtle.deriveBits(
+                { name: "PBKDF2", salt: enc.encode("cclemon-v2-relay"), iterations: 210000, hash: "SHA-256" },
+                baseKey, 512
+              );
+            })
+            .then(function (bits) {
+              var bytes = new Uint8Array(bits);
+              var hex = Array.prototype.map.call(bytes.slice(0, 16), function (b) {
+                return ("0" + b.toString(16)).slice(-2);
+              }).join("");
+              self.topic = "cclemon/v2/" + hex;
+              return subtle.importKey("raw", bytes.slice(16, 48), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+            })
+            .then(function (key) { self.key = key; });
+        };
+        RelayPeer.prototype.start = function () {
+          var self = this;
+          var lib = typeof mqtt !== "undefined" ? mqtt : null;
+          if (!lib) {
+            this.keyReady = Promise.resolve();
+            this.timers.push(setTimeout(function () {
+              if (!self.destroyed) self.emitLocal("error", { type: "network" });
+            }, 0));
+            return;
+          }
+          this.keyReady = this.prepareKey();
+          this.keyReady.catch(function () { /* 下の分岐で処理する */ });
+          this.keyReady = this.keyReady.catch(function () {
+            if (!self.destroyed && !self.failed) {
+              self.failed = true;
+              self.emitLocal("error", { type: "network" });
+            }
+            throw new Error("key preparation failed");
+          }).then(function () {
+            if (self.destroyed) return;
+            return Promise.all(self.brokers.map(function (url, idx) {
+              var willEnv = {
+                v: 1, kind: "willbye", from: self.clientId, to: "*",
+                id: self.clientId + ":will:" + idx + ":" + relayRandomId()
+              };
+              return self.encryptEnvelope(willEnv).then(function (willPayload) {
+                if (self.destroyed) return;
+                var client;
+                try {
+                  client = lib.connect(url, {
+                    clientId: "cclemon-" + self.clientId + "-" + idx,
+                    clean: true,
+                    keepalive: 30,
+                    connectTimeout: 10000,
+                    reconnectPeriod: 2000,
+                    forceNativeWebSocket: true,
+                    will: { topic: self.topic, payload: willPayload, qos: 1, retain: false }
+                  });
+                } catch (e) { return; }
+                self.clients.push(client);
+                client.on("connect", function () {
+                  try {
+                    client.subscribe(self.topic, { qos: 1 }, function () { self.onBrokerReady(); });
+                  } catch (e) { /* ignore */ }
+                });
+                client.on("message", function (topic, payload) {
+                  self.handleMessage(payload.toString());
+                });
+                client.on("error", function () { /* 再接続はライブラリ任せ */ });
+                client.on("close", function () { /* 同上 */ });
+              });
+            }));
+          });
+          this.keyReady.catch(function () { /* 上の分岐で処理済み */ });
+          this.timers.push(setTimeout(function () {
+            if (!self.destroyed && !self.ready && !self.failed) {
+              self.failed = true;
+              self.emitLocal("error", { type: "network" });
+            }
+          }, this.brokerWaitMs));
+          this.timers.push(setInterval(function () {
+            if (self.destroyed) return;
+            self.publishEnvelope({
+              kind: "hb", to: "*",
+              role: self.isHost && self.claimed ? "host" : "guest"
+            });
+            var now = Date.now();
+            Object.keys(self.conns).forEach(function (key) {
+              var conn = self.conns[key];
+              if (conn.open && now - conn.lastSeen > self.livenessMs) conn.remoteGone();
+            });
+          }, this.hbMs));
+          if (typeof window !== "undefined" && window.addEventListener) {
+            this.unloadHandler = function () {
+              self.publishEnvelope({ kind: "bye", to: "*" });
+            };
+            window.addEventListener("pagehide", this.unloadHandler);
+          }
+        };
+        RelayPeer.prototype.onBrokerReady = function () {
+          if (this.destroyed || this.failed) return;
+          if (!this.ready) {
+            this.ready = true;
+            if (this.isHost) {
+              /* 同じコードの部屋が既にないか確認してから部屋の主になる */
+              this.publishEnvelope({ kind: "probe", to: "host" });
+              var self = this;
+              this.timers.push(setTimeout(function () {
+                if (self.destroyed || self.failed || self.claimed) return;
+                self.claimed = true;
+                self.publishEnvelope({ kind: "hb", to: "*", role: "host" });
+                self.emitLocal("open", self.clientId);
+              }, this.probeMs));
+            } else {
+              this.emitLocal("open", this.clientId);
+            }
+            return;
+          }
+          /* 2台目以降の中継サーバーにつながったとき */
+          if (this.isHost && this.claimed) {
+            this.publishEnvelope({ kind: "hb", to: "*", role: "host" });
+          } else if (this.isHost) {
+            this.publishEnvelope({ kind: "probe", to: "host" });
+          } else if (this.conns.host && !this.conns.host.open && !this.conns.host.closed) {
+            this.publishEnvelope({ kind: "open", to: "host" });
+          }
+        };
+        RelayPeer.prototype.connect = function () {
+          var self = this;
+          var conn = new RelayConn(this, "host");
+          this.conns.host = conn;
+          this.publishEnvelope({ kind: "open", to: "host" });
+          conn.retryTimer = setInterval(function () {
+            if (conn.open || conn.closed || self.destroyed) {
+              clearInterval(conn.retryTimer);
+              conn.retryTimer = null;
+              return;
+            }
+            self.publishEnvelope({ kind: "open", to: "host" });
+          }, 2500);
+          conn.handshakeTimer = setTimeout(function () {
+            if (conn.open || conn.closed || self.destroyed) return;
+            conn.closed = true;
+            self.forgetConn(conn);
+            self.emitLocal("error", { type: "peer-unavailable" });
+          }, this.handshakeMs);
+          return conn;
+        };
+        RelayPeer.prototype.codeTaken = function () {
+          if (this.claimed || this.failed || this.destroyed) return;
+          this.failed = true;
+          this.emitLocal("error", { type: "unavailable-id" });
+        };
+        RelayPeer.prototype.connFor = function (from) {
+          if (this.isHost) return this.conns[from] || null;
+          return from === this.hostId ? (this.conns.host || null) : null;
+        };
+        RelayPeer.prototype.handleMessage = function (text) {
+          var self = this;
+          /* 復号は非同期なので、受信順が入れ替わらないよう直列化する */
+          this.recvChain = this.recvChain.then(function () {
+            return self.keyReady;
+          }).then(function () {
+            var outer;
+            try { outer = JSON.parse(text); } catch (e) { return null; }
+            if (!outer) return null;
+            if (outer.v !== 2 || typeof outer.iv !== "string" || typeof outer.ct !== "string") return null;
+            return crypto.subtle.decrypt(
+              { name: "AES-GCM", iv: relayB64ToBytes(outer.iv) }, self.key,
+              relayB64ToBytes(outer.ct)
+            ).then(function (plain) {
+              return JSON.parse(new TextDecoder().decode(plain));
+            }).catch(function () { return null; });
+          }).then(function (env) {
+            if (env) self.processEnvelope(env);
+          }).catch(function () { /* ignore */ });
+        };
+        RelayPeer.prototype.processEnvelope = function (env) {
+          if (this.destroyed) return;
+          if (!env || env.v !== 1 || typeof env.from !== "string" ||
+              typeof env.id !== "string" || env.from === this.clientId) return;
+          if (this.markSeen(env.id)) return;
+          var toMe = env.to === this.clientId || env.to === "*" ||
+            (env.to === "host" && this.isHost);
+          if (!toMe) return;
+          var conn;
+          switch (env.kind) {
+            case "probe":
+              if (this.isHost && this.claimed) {
+                this.publishEnvelope({ kind: "presence", to: env.from });
+              }
+              break;
+            case "presence":
+              if (this.isHost && !this.claimed) this.codeTaken();
+              break;
+            case "hb":
+              if (this.isHost && !this.claimed && env.role === "host") {
+                this.codeTaken();
+                break;
+              }
+              conn = this.connFor(env.from);
+              if (conn && !conn.closed) this.touchConn(conn);
+              break;
+            case "open":
+              if (!this.isHost || !this.claimed) break;
+              conn = this.conns[env.from];
+              if (!conn || conn.closed) {
+                conn = new RelayConn(this, env.from);
+                conn.open = true;
+                this.conns[env.from] = conn;
+                this.emitLocal("connection", conn);
+              }
+              this.touchConn(conn);
+              this.publishEnvelope({ kind: "ack", to: env.from });
+              break;
+            case "ack":
+              if (this.isHost) break;
+              conn = this.conns.host;
+              if (!conn || conn.closed) break;
+              this.hostId = env.from;
+              this.touchConn(conn);
+              if (!conn.open) {
+                conn.open = true;
+                if (conn.retryTimer) { clearInterval(conn.retryTimer); conn.retryTimer = null; }
+                if (conn.handshakeTimer) { clearTimeout(conn.handshakeTimer); conn.handshakeTimer = null; }
+                conn.emitLocal("open");
+              }
+              break;
+            case "data":
+              conn = this.connFor(env.from);
+              if (conn && !conn.closed && env.data && typeof env.data === "object") {
+                this.touchConn(conn);
+                conn.emitLocal("data", env.data);
+              }
+              break;
+            case "bye":
+              conn = this.connFor(env.from);
+              if (conn) conn.remoteGone();
+              break;
+            case "willbye":
+              /* 中継サーバー1台との接続が切れただけかもしれないので、
+                 しばらく様子を見て、生存確認が来なければ切断扱いにする */
+              conn = this.connFor(env.from);
+              if (conn && !conn.closed && !conn.willTimer) {
+                conn.willTimer = setTimeout(function () { conn.remoteGone(); }, this.willMs);
+              }
+              break;
+          }
+        };
+        RelayPeer.prototype.reconnect = function () { /* 自動再接続するので何もしない */ };
+        RelayPeer.prototype.destroy = function () {
+          if (this.destroyed) return;
+          this.publishEnvelope({ kind: "bye", to: "*" });
+          this.destroyed = true;
+          this.timers.forEach(function (t) { clearTimeout(t); clearInterval(t); });
+          this.timers = [];
+          var self = this;
+          Object.keys(this.conns).forEach(function (key) {
+            var conn = self.conns[key];
+            conn.closed = true;
+            conn.open = false;
+            self.forgetConn(conn);
+          });
+          if (this.unloadHandler && typeof window !== "undefined" && window.removeEventListener) {
+            window.removeEventListener("pagehide", this.unloadHandler);
+            this.unloadHandler = null;
+          }
+          var clients = this.clients;
+          this.clients = [];
+          /* bye が届くよう少し待ってから中継サーバーとの接続を閉じる */
+          setTimeout(function () {
+            clients.forEach(function (client) {
+              try { client.end(true); } catch (e) { /* ignore */ }
+            });
+          }, 400);
+        };
+        /* ===== relay transport end ===== */
 
         function makeRoomCode() {
           var code = "";
@@ -897,10 +1677,9 @@
           }
           return code.length === CODE_LENGTH ? code : "";
         }
-        function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
-        function peerUnavailable() {
-          if (window.Peer) return false;
-          setLobbyMsg("接続用のライブラリを読み込めませんでした。インターネット接続を確認して、ページを再読み込みしてください。CPU対戦はそのまま遊べます。", true);
+        function relayUnavailable() {
+          if (window.mqtt && window.crypto && crypto.subtle) return false;
+          setLobbyMsg("接続用のライブラリを読み込めなかったか、このブラウザでは暗号化が使えません。インターネット接続を確認して、ページを再読み込みしてください。CPU対戦はそのまま遊べます。", true);
           return true;
         }
         function playerConn() {
@@ -951,6 +1730,7 @@
           if (roomCode) els.roomCodeDisplay.textContent = roomCode;
           renderMembers();
           updateRoomBar();
+          updateCommentUI();
         }
         function renderMembers() {
           if (role !== "host" || connecting) { els.membersBox.hidden = true; return; }
@@ -981,7 +1761,6 @@
         }
         function clearNetTimers() {
           if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
-          if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
           stopCountdown();
           if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
         }
@@ -993,41 +1772,6 @@
             if (spectatorMode) sendOn(hostConn, { t: "ping" });
           }, 15000);
         }
-        /* 接続が不安定になっても、すぐには切断扱いにせず1分待つ */
-        function watchIce(conn, onLost) {
-          var pc = conn && conn.peerConnection;
-          if (!pc || !pc.addEventListener) return;
-          pc.addEventListener("iceconnectionstatechange", function () {
-            var ice = pc.iceConnectionState;
-            if (ice === "connected" || ice === "completed") {
-              if (graceTimer) {
-                clearTimeout(graceTimer); graceTimer = null;
-                stopCountdown();
-                if (connected || spectatorMode) setStatus("つながり直しました！続けられます");
-              }
-            } else if (ice === "disconnected") {
-              if ((connected || spectatorMode) && !graceTimer) {
-                var deadline = Date.now() + DISCONNECT_GRACE_MS;
-                var tick = function () {
-                  var remain = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-                  setStatus("接続が不安定です…あと" + remain + "秒、復旧を待っています");
-                };
-                tick();
-                stopCountdown();
-                countdownTimer = setInterval(tick, 1000);
-                graceTimer = setTimeout(function () {
-                  graceTimer = null;
-                  stopCountdown();
-                  onLost();
-                }, DISCONNECT_GRACE_MS);
-              }
-            } else if (ice === "failed") {
-              if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; stopCountdown(); }
-              onLost();
-            }
-          });
-        }
-
         function teardownNet(notify) {
           clearNetTimers();
           stopSpecChant();
@@ -1052,8 +1796,11 @@
           specCount = 0;
           specLeftLocked = false; specRightLocked = false;
           specChantTurn = -1; specPendingTurn = -1; specResolvedTurn = -1;
+          lastStateSeq = 0;
           els.moves.hidden = false;
           els.inviteBanner.hidden = true;
+          clearComments();
+          els.commentPanel.hidden = true;
         }
         /* オンライン画面の初期状態に戻す（CPUへ切り替えるときは status を上書きする） */
         function resetOnline(statusText, lobbyText, isError) {
@@ -1069,7 +1816,7 @@
 
         /* ----- host: create a room ----- */
         function createRoom(attempt) {
-          if (peerUnavailable()) return;
+          if (relayUnavailable()) return;
           attempt = attempt || 0;
           teardownNet(false);
           role = "host";
@@ -1085,7 +1832,7 @@
 
           var myPeer;
           try {
-            myPeer = new window.Peer(peerIdFor(roomCode), { debug: 0 });
+            myPeer = new RelayPeer(roomCode, true);
           } catch (e) {
             resetOnline("部屋を作れませんでした", "部屋を作れませんでした。通信環境を確認してもう一度試してください。", true);
             return;
@@ -1095,7 +1842,7 @@
           joinTimer = setTimeout(function () {
             if (peer === myPeer && connecting) {
               resetOnline("部屋を作れませんでした",
-                "接続サーバーにつながりませんでした。通信環境を確認して、もう一度「部屋を作る」を押してください。", true);
+                "中継サーバーにつながりませんでした。通信環境を確認して、もう一度「部屋を作る」を押してください。", true);
             }
           }, CONNECT_WAIT_MS);
 
@@ -1114,12 +1861,6 @@
           myPeer.on("connection", function (conn) {
             if (peer !== myPeer) { try { conn.close(); } catch (e) {} return; }
             handleIncoming(conn);
-          });
-          myPeer.on("disconnected", function () {
-            /* 仲介サーバーとの接続だけ切れた場合。対戦中の直接接続は続くことが多い */
-            if (peer === myPeer && !myPeer.destroyed) {
-              try { myPeer.reconnect(); } catch (e) { /* ignore */ }
-            }
           });
           myPeer.on("error", function (err) {
             if (peer !== myPeer) return;
@@ -1150,8 +1891,13 @@
               acceptJoin(conn, data);
               return;
             }
-            if (conn === guestConn) onPlayerData(data);
-            /* 観戦者からのデータは ping 以外受け付けない */
+            if (data.t === "comment") {
+              /* 対戦相手からも観戦者からも受け付けて、部屋の全員へ中継する */
+              handleCommentFrom(conn, data);
+            } else if (conn === guestConn) {
+              onPlayerData(data);
+            }
+            /* 観戦者からのその他のデータは受け付けない */
           });
           conn.on("close", function () {
             clearTimeout(joinTimeout);
@@ -1170,7 +1916,6 @@
               t: "welcome", role: "player", code: roomCode,
               hostName: me.name, guestName: name, spectators: spectatorNames()
             });
-            watchIce(conn, function () { handleConnGone(conn); });
             els.lobby.hidden = true;
             resetMatch();
             setStatus("対戦開始！技を選んでね");
@@ -1178,6 +1923,8 @@
             refreshLobbyUI();
             broadcastMembers();
             broadcastState(true);
+            sendCommentHistory(conn);
+            systemComment(name + "さんが対戦に参加しました");
           } else {
             var entry = { conn: conn, name: name };
             spectators.push(entry);
@@ -1190,6 +1937,8 @@
             refreshLobbyUI();
             broadcastMembers();
             broadcastState(true);
+            sendCommentHistory(conn);
+            systemComment(name + "さんが観戦を始めました");
           }
           ensurePing();
         }
@@ -1199,7 +1948,6 @@
           if (conn === guestConn) {
             guestConn = null;
             connected = false;
-            if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; stopCountdown(); }
             var goneName = opp.name;
             opp.name = "あいて";
             els.lobby.hidden = false;
@@ -1209,6 +1957,7 @@
             refreshLobbyUI();
             broadcastMembers();
             broadcastState(true);
+            systemComment(goneName + "さんが退出しました");
             return;
           }
           for (var i = 0; i < spectators.length; i++) {
@@ -1217,6 +1966,7 @@
               setLobbyMsg(entry.name + "さんが観戦をやめました。");
               refreshLobbyUI();
               broadcastMembers();
+              systemComment(entry.name + "さんが観戦をやめました");
               return;
             }
           }
@@ -1224,7 +1974,7 @@
 
         /* ----- guest / spectator: join a room ----- */
         function joinRoom(spectateOnly) {
-          if (peerUnavailable()) return;
+          if (relayUnavailable()) return;
           var code = normalizeCode(els.joinCodeInput.value);
           if (!code) {
             setLobbyMsg("部屋コードは6文字です。もらったコードをそのまま入れてください。", true);
@@ -1250,12 +2000,12 @@
           countdownTimer = setInterval(tick, 1000);
           joinTimer = setTimeout(function () {
             resetOnline("部屋に入れませんでした",
-              "1分待っても部屋に入れませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認して、もう一度試してください。ネットワークによってはつながらないことがあります。", true);
+              "1分待っても部屋に入れませんでした。コードが合っているか、部屋を作った人が画面を開いたままか、両方とも最新版のページを開いているか確認して、もう一度試してください。", true);
           }, CONNECT_WAIT_MS);
 
           var myPeer;
           try {
-            myPeer = new window.Peer({ debug: 0 });
+            myPeer = new RelayPeer(code, false);
           } catch (e) {
             resetOnline("部屋に入れませんでした", "接続を始められませんでした。通信環境を確認してもう一度試してください。", true);
             return;
@@ -1264,7 +2014,7 @@
 
           myPeer.on("open", function () {
             if (peer !== myPeer) return;
-            var conn = myPeer.connect(peerIdFor(code), { reliable: true });
+            var conn = myPeer.connect();
             hostConn = conn;
             conn.on("open", function () {
               if (hostConn !== conn) return;
@@ -1282,24 +2032,16 @@
               if (hostConn !== conn) return;
               onHostGone();
             });
-            watchIce(conn, function () {
-              if (hostConn === conn) onHostGone();
-            });
-          });
-          myPeer.on("disconnected", function () {
-            if (peer === myPeer && !myPeer.destroyed && !connecting) {
-              try { myPeer.reconnect(); } catch (e) { /* ignore */ }
-            }
           });
           myPeer.on("error", function (err) {
             if (peer !== myPeer) return;
             var type = err && err.type;
             if (type === "peer-unavailable" && connecting) {
               resetOnline("部屋が見つかりませんでした",
-                "部屋コード「" + code + "」の部屋が見つかりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認してください。", true);
-            } else if (connecting && (type === "network" || type === "server-error" || type === "socket-error" || type === "socket-closed")) {
+                "部屋コード「" + code + "」の部屋が見つかりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか、両方とも最新版のページを開いているか確認してください。", true);
+            } else if (connecting && type === "network") {
               resetOnline("部屋に入れませんでした",
-                "接続サーバーにつながりませんでした。通信環境を確認して、もう一度試してください。", true);
+                "中継サーバーにつながりませんでした。通信環境を確認して、もう一度試してください。", true);
             }
           });
         }
@@ -1336,7 +2078,15 @@
           } else if (data.t === "members") {
             specCount = Array.isArray(data.spectators) ? data.spectators.length : specCount;
             updateRoomBar();
+          } else if (data.t === "comment") {
+            addComment(data.comment, true);
+          } else if (data.t === "commentHistory") {
+            if (Array.isArray(data.comments)) {
+              data.comments.forEach(function (c) { addComment(c, false); });
+            }
           } else if (data.t === "state" && spectatorMode) {
+            if (data.seq && data.seq <= lastStateSeq) return;
+            if (data.seq) lastStateSeq = data.seq;
             applySpectatorState(data.state);
           } else if (data.t === "chant" && spectatorMode) {
             playSpecChant(data.turn | 0);
@@ -1350,7 +2100,7 @@
         function onHostGone() {
           if (connecting) {
             resetOnline("部屋に入れませんでした",
-              "部屋につながりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか確認して、もう一度試してください。ネットワークによってはつながらないことがあります。", true);
+              "部屋につながりませんでした。コードが合っているか、部屋を作った人が画面を開いたままか、両方とも最新版のページを開いているか確認して、もう一度試してください。", true);
           } else if (spectatorMode) {
             resetOnline("観戦の接続が切れました",
               "観戦の接続が切れました。もう一度観戦するには、同じコードで入り直してください（部屋が開いている場合）。", true);
@@ -1433,14 +2183,18 @@
           };
         }
         var lastBroadcast = "";
+        var broadcastSeq = 0;
         function broadcastState(force) {
           if (role !== "host" || !spectators.length) return;
-          var text = JSON.stringify({ t: "state", state: snapshotState() });
+          var state = snapshotState();
+          var text = JSON.stringify(state);
           if (!force && text === lastBroadcast) return;
           lastBroadcast = text;
+          /* 中継サーバー経由で順序が入れ替わっても古い状態で上書きしない */
+          var data = { t: "state", seq: ++broadcastSeq, state: state };
           spectators.forEach(function (s) {
             if (s.conn && s.conn.open) {
-              try { s.conn.send(JSON.parse(text)); } catch (e) { /* ignore */ }
+              try { s.conn.send(data); } catch (e) { /* ignore */ }
             }
           });
         }
@@ -1541,7 +2295,7 @@
         }
         function inviteMessage() {
           return "CCレモン対戦しよう！\n部屋コード：" + roomCode +
-            "\nページを開いて「オンライン対戦」→コードを入れて「部屋に入る」を押してね。3人目からは自動で観戦になるよ。";
+            "\nページを開いて「オンライン対戦」→コードを入れて「部屋に入る」を押してね。3人目からは自動で観戦になって、コメントで応援できるよ。";
         }
 
         /* ---------- download a clean copy for self-publishing ---------- */
@@ -1591,6 +2345,15 @@
             q("#roomBar").className = "room-bar";
             q("#roomBarText").textContent = "接続中";
             q("#leaveBtn").textContent = "対戦をやめる";
+            q("#commentFlow").innerHTML = "";
+            q("#commentPanel").hidden = true;
+            q("#commentHint").textContent = "観戦しながら応援しよう！";
+            q("#commentList").innerHTML = '<li class="empty">まだコメントはありません。観戦しながら応援しよう！</li>';
+            q("#commentInput").value = "";
+            q("#commentInput").removeAttribute("disabled");
+            q("#commentSendBtn").removeAttribute("disabled");
+            qa(".stamp-btn").forEach(function (el) { el.removeAttribute("disabled"); });
+            q("#commentCount").textContent = "0 / 60";
             ["#makeRoomBtn", "#joinBtn", "#joinSpectateBtn", "#copyCodeBtn", "#copyInviteBtn", "#copyCodeBtn2"]
               .forEach(function (sel) { q(sel).removeAttribute("disabled"); });
             q("#publishMsg").textContent = "";
@@ -1717,6 +2480,33 @@
           if (soundOn) beep(880, 0.15, 0, "triangle");
         });
         els.downloadBtn.addEventListener("click", downloadSelf);
+
+        /* ---------- comment events ---------- */
+        function submitCommentInput() {
+          if (sendComment(els.commentInput.value)) {
+            els.commentInput.value = "";
+            els.commentCount.textContent = "0 / " + COMMENT_MAX;
+          }
+        }
+        els.commentSendBtn.addEventListener("click", submitCommentInput);
+        els.commentInput.addEventListener("keydown", function (e) {
+          /* 日本語入力の変換確定のEnterでは送らない */
+          if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            submitCommentInput();
+          }
+        });
+        els.commentInput.addEventListener("input", function () {
+          els.commentCount.textContent = els.commentInput.value.length + " / " + COMMENT_MAX;
+        });
+        Array.prototype.forEach.call(
+          els.commentPanel.querySelectorAll(".stamp-btn"),
+          function (btn) {
+            btn.addEventListener("click", function () {
+              sendComment(btn.getAttribute("data-stamp"));
+            });
+          }
+        );
 
         resetMatch();
         render();
